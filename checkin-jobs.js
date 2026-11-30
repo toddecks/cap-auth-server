@@ -2,7 +2,7 @@
 const session=require('./visit-session');
 function createQueue({db,send,now=Date.now,defer=setImmediate}){
  const health={mode:'durable-checkin-instructions-v1',state:'idle',lastChecked:null,error:null};
- let running=false,timer,waking=false;
+ let running=false,timer,waking=false,recoveredAt=null;
  async function read(query){const r=await query;if(r.error)throw r.error;return r.data;}
  async function enqueue({conversation,arrivalId,staffId,visitType,preparedInstructions}){
   const c={};for(const key of ['id','user_id','channel','sms_phone_e164','facility_id','release_number','visit_type','session_started_at','created_at','session_ended_at','status'])if(conversation[key]!==undefined)c[key]=conversation[key];
@@ -16,7 +16,10 @@ function createQueue({db,send,now=Date.now,defer=setImmediate}){
   try{
    // A interrupted job is safe to resume: the sender's per-visit message ID
    // never resends an SMS whose provider outcome is unknown.
-   await read(db.from('shipping_checkin_jobs').update({status:'pending',started_at:null}).eq('status','processing').lt('started_at',new Date(now()-180000).toISOString()));
+   if(recoveredAt===null||now()-recoveredAt>=60000){
+    await read(db.from('shipping_checkin_jobs').update({status:'pending',started_at:null}).eq('status','processing').lt('started_at',new Date(now()-180000).toISOString()));
+    recoveredAt=now();
+   }
    const pending=await read(db.from('shipping_checkin_jobs').select('id,payload').eq('status','pending').order('created_at').limit(12));
    let next=0;
    await Promise.all(Array.from({length:Math.min(3,pending.length)},async()=>{while(next<pending.length){

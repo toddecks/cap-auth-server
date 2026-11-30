@@ -31,7 +31,7 @@ module.exports={releaseCatalog};
 // Filter on the server before applying the exact reference/list rules locally.
 // Ordered characters allow punctuation and expanded shorthand (968751/510)
 // while the final matcher still rejects incomplete and unrelated references.
-async function releaseCandidates(db,release){
+async function readReleaseCandidates(db,release){
  release=require('./release-list').primary(release);
  if(!db)throw Error('Release database is unavailable.');
  const key=String(release||'').normalize('NFKC').toUpperCase().replace(/[^0-9]/g,'');
@@ -41,11 +41,30 @@ async function releaseCandidates(db,release){
  const pattern=key.length<4?String(release).trim():'%'+key.split('').join('%')+'%';
  const rows=[];
  for(let offset=0;;offset+=PAGE_SIZE){
-  const {data,error}=await db.from('psdata_loads_api')
+  let query;
+  if(key.length>=4&&typeof db.rpc==='function'){
+   query=db.rpc('shipping_release_candidates',{release_input:String(release).trim()});
+  }else{
+   query=db.from('psdata_loads_api').or('poRel.ilike.'+pattern+(/^\d{6,12}$/.test(String(release))?',poRel.ilike.%'+String(release).slice(-3)+'%':''));
+  }
+  const {data,error}=await query
    .select('scheduleDate,scheduleTime,poRel,carrierName,location,bolNumber,masterBolNumber,cancelLoad,unloadingDoor,customerNo,arrivalDate,arrivalTime,shipDate,shipTime')
-   .or('poRel.ilike.'+pattern+(/^\d{6,12}$/.test(String(release))?',poRel.ilike.%'+String(release).slice(-3)+'%':'')).order('scheduleDate').order('bolNumber').range(offset,offset+PAGE_SIZE-1);
+   .order('scheduleDate').order('bolNumber').range(offset,offset+PAGE_SIZE-1);
   if(error)throw error;rows.push(...(data||[]));if(!data||data.length<PAGE_SIZE)return rows;
  }
+}
+const candidateCaches=new WeakMap();
+function releaseCandidates(db,release){
+ if(!db)return Promise.reject(Error('Release database is unavailable.'));
+ const key=String(require('./release-list').primary(release)||'').normalize('NFKC').trim().toUpperCase();
+ let entries=candidateCaches.get(db);if(!entries){entries=new Map();candidateCaches.set(db,entries);}
+ const old=entries.get(key);
+ if(old&&(old.pending||Date.now()-old.at<10000))return old.promise;
+ const entry={pending:true,at:Date.now(),promise:null};
+ entry.promise=readReleaseCandidates(db,key).then(rows=>{entry.pending=false;entry.at=Date.now();return rows;}).catch(error=>{if(entries.get(key)===entry)entries.delete(key);throw error;});
+ entries.set(key,entry);
+ while(entries.size>1000){const first=entries.keys().next().value;if(entries.get(first).pending)break;entries.delete(first);}
+ return entry.promise;
 }
 module.exports.releaseCandidates=releaseCandidates;
 

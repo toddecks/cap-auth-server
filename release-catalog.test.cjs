@@ -49,3 +49,13 @@ test('shipping screen queries only unique requested numbers and merges overlappi
  assert.equal(patterns.length,2);assert.deepEqual(rows,[row]);
  assert.deepEqual(await require('./release-catalog').releaseCandidatesForMany(db,[]),[]);
 });
+test('production lookup uses indexed RPC and shares identical concurrent reads',async()=>{
+ let calls=0,resolve;const waiting=new Promise(r=>resolve=r);
+ const row={poRel:'968003/682/997',scheduleDate:'2026-11-30',location:'PROSPY'};
+ const db={rpc(name,args){assert.equal(name,'shipping_release_candidates');assert.equal(args.release_input,'969682');const q={select(){return q},order(){return q},async range(){calls++;await waiting;return {data:[row]}}};return q;},from(){throw Error('Do not scan the unindexed catalog')}};
+ const {releaseCandidates}=require('./release-catalog');const a=releaseCandidates(db,'969682'),b=releaseCandidates(db,'969682');assert.equal(calls,1);resolve();assert.deepEqual(await a,await b);await releaseCandidates(db,'969682');assert.equal(calls,1);
+});
+test('failed indexed lookups are evicted and retried instead of cached as invalid',async()=>{
+ let calls=0;const db={rpc(){const q={select(){return q},order(){return q},range:async()=>++calls===1?{error:Error('pool busy')}:{data:[]}};return q;}};
+ const {releaseCandidates}=require('./release-catalog');await assert.rejects(releaseCandidates(db,'123456'),/pool busy/);assert.deepEqual(await releaseCandidates(db,'123456'),[]);assert.equal(calls,2);
+});

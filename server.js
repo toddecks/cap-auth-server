@@ -101,6 +101,7 @@ app.get("/api/deploy-status", (_req, res) => {
     shippingTranslation: driverTranslationWorker.health,
     shippingCheckinMediaMode: "map-only-no-ppe-v3",
     shippingStaffCheckinMode: "saved-first-instructions-background-v3",
+    shippingReleaseLookupMode: "indexed-digits-singleflight-v1",
     shippingCheckinInstructions:checkinJobs.health,
     shippingManualArrivalMode: "checked-in-returning-drivers-v5-auto-instructions",
     shippingArrivalEditMode: "name-company-release-v1",
