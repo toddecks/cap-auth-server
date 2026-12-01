@@ -218,7 +218,7 @@
   </main>
 
   <script type="module">
-    import { getPersistentSession, getSupabase, loadRoles, getSiteUrl, signOut } from "./auth.js?v=20260731.1";
+    import { getSupabase, loadRoles, getSiteUrl, signOut } from "./auth.js";
 
     const API_URL = "https://cap-auth-server.onrender.com/api/expansion-traffic/admin";
     const LEADS_API_URL = "https://cap-auth-server.onrender.com/api/expansion-leads/admin";
@@ -417,24 +417,21 @@
 
     async function initialize() {
       const supabase = getSupabase();
-      const session = await getPersistentSession({ timeoutMs: 6000 });
-      if (!session?.user) {
-        if (window.EMBED_MODE) {
-          $("loadingGate").hidden = true;
-          $("deniedGate").hidden = false;
-          $("deniedGate").querySelector("p").textContent =
-            "Your BI session is still loading. Refresh the dashboard to reconnect without signing out.";
-          return;
-        }
+      const { data, error } = await supabase.auth.getSession();
+      const session = data?.session;
+      if (error || !session?.user) {
         const nextPage = window.EMBED_MODE ? "index.html" : "web-tracker.html";
         const loginUrl = getSiteUrl(`login.html?next=${encodeURIComponent(nextPage)}`);
-        window.location.replace(loginUrl);
+        if (window.EMBED_MODE && window.top && window.top !== window.self) {
+          window.top.location.replace(loginUrl);
+        } else {
+          window.location.replace(loginUrl);
+        }
         return;
       }
       const roles = await loadRoles(session.user.id).catch(() => []);
       const allowed = roles.includes("operating_monitor") || roles.includes("admin") || roles.includes("website_leads")
-        || ["kyle@coilsteelprocessing.com", "josh@coilsteelprocessing.com"]
-          .includes(clean(session.user.email).toLowerCase());
+        || clean(session.user.email).toLowerCase() === "kyle@coilsteelprocessing.com";
       $("loadingGate").hidden = true;
       if (!allowed) {
         $("deniedGate").hidden = false;
