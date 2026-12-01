@@ -1,5 +1,5 @@
 'use strict';
-const dashboardRoles=['admin','production','shipping_overview','shipping_performance','receiving'];
+const dashboardRoles=['operating_monitor','admin','production','shipping_overview','shipping_performance','receiving'];
 const metrics=['shipping','production','shift_reports','appointments','orders','receiving'];
 function allowedMetrics(roles){return dashboardRoles.some(role=>roles.includes(role))?[...metrics]:[];}
 function handler(db){return async(req,res)=>{

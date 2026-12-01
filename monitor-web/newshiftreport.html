@@ -1,0 +1,809 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><script src="/bi-data-auth.js"></script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
+  <title>Shift Report | CSP BI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Titillium+Web:wght@400;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --navy: #233658;
+      --navy-dark: #172742;
+      --gold: #f1a91e;
+      --cyan: #22b8cf;
+      --green: #2da44e;
+      --red: #d9534f;
+      --ink-soft: #6a7893;
+      --line: #b7c7e2;
+      --grid: #e7edf7;
+      --page: #f6f9ff;
+      --white: #ffffff;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      background: var(--page);
+      color: var(--navy);
+      font-family: "Titillium Web", sans-serif;
+      -webkit-text-size-adjust: 100%;
+    }
+    button, input, select { font: inherit; }
+
+    .dashboard-shell {
+      width: 100%;
+      padding: 16px;
+    }
+    .page-head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 18px;
+      margin-bottom: 12px;
+    }
+    .page-title {
+      margin: 0;
+      color: var(--navy);
+      font-size: 28px;
+      font-weight: 700;
+      line-height: 1;
+    }
+    .page-subtitle {
+      margin: 5px 0 0;
+      color: var(--ink-soft);
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .page-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    #kpiMeta {
+      color: var(--ink-soft);
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .refresh-btn {
+      border: 0;
+      border-radius: 7px;
+      background: var(--navy);
+      color: var(--white);
+      cursor: pointer;
+      font-weight: 700;
+      padding: 8px 14px;
+    }
+    .refresh-btn:hover { background: var(--navy-dark); }
+    .refresh-btn:disabled { cursor: wait; opacity: 0.6; }
+
+    .kpi-row {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(150px, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .kpi-card {
+      min-height: 94px;
+      padding: 11px 12px 10px;
+      background: var(--white);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .kpi-label {
+      color: var(--navy);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+    }
+    .kpi-value {
+      color: var(--navy);
+      font-size: 34px;
+      font-weight: 700;
+      line-height: 1.05;
+    }
+    .kpi-unit {
+      margin-left: 4px;
+      color: var(--ink-soft);
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .kpi-date {
+      color: var(--ink-soft);
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .shift-kpi-row {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(220px, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .shift-kpi-card {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 10px;
+      padding: 12px 14px;
+      background: var(--white);
+      border: 1px solid var(--line);
+      border-left: 6px solid var(--shift-color, var(--navy));
+      border-radius: 8px;
+    }
+    .shift-kpi-title {
+      grid-column: 1 / -1;
+      color: var(--navy);
+      font-size: 14px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .shift-metric-label {
+      color: var(--ink-soft);
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .shift-metric-value {
+      color: var(--navy);
+      font-size: 28px;
+      font-weight: 700;
+      line-height: 1.05;
+    }
+
+    .chart-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(320px, 0.75fr);
+      gap: 12px;
+      align-items: stretch;
+    }
+    .chart-box {
+      min-width: 0;
+      min-height: 220px;
+      padding: 18px 18px 14px;
+      background: var(--white);
+      border: 1px solid #d6dfef;
+      border-radius: 10px;
+      color: var(--navy);
+      display: flex;
+      flex-direction: column;
+    }
+    .chart-box-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 8px;
+    }
+    .chart-box-title {
+      color: var(--navy);
+      font-size: 15px;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+    .chart-box-subtitle {
+      margin-top: 3px;
+      color: var(--ink-soft);
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 9px;
+      color: var(--navy);
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .legend-item { display: inline-flex; align-items: center; gap: 5px; }
+    .legend-dot { width: 9px; height: 9px; border-radius: 50%; }
+    .chart-canvas-wrap {
+      position: relative;
+      flex: 0 0 auto;
+      width: 100%;
+      height: 210px;
+      min-height: 0;
+    }
+    .chart-canvas-wrap canvas {
+      width: 100% !important;
+      height: 100% !important;
+    }
+    .chart-empty {
+      position: absolute;
+      inset: 0;
+      display: none;
+      place-items: center;
+      color: var(--ink-soft);
+      font-size: 14px;
+      font-weight: 700;
+      text-align: center;
+    }
+    .history-note {
+      margin-top: 10px;
+      color: var(--ink-soft);
+      font-size: 11px;
+      font-weight: 600;
+      text-align: right;
+    }
+    .weekly-chart-box {
+      min-height: 220px;
+      margin-top: 12px;
+    }
+    .downtime-box {
+      min-height: 0;
+      margin-top: 12px;
+    }
+    .downtime-table-wrap {
+      max-height: 300px;
+      overflow: auto;
+      border: 1px solid var(--grid);
+      border-radius: 7px;
+    }
+    .downtime-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    .downtime-table th {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      padding: 9px 10px;
+      background: var(--navy);
+      color: var(--white);
+      font-weight: 700;
+      text-align: left;
+      white-space: nowrap;
+    }
+    .downtime-table td {
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--grid);
+      color: var(--navy);
+      font-weight: 600;
+      vertical-align: top;
+    }
+    .downtime-table tbody tr:last-child td { border-bottom: 0; }
+    .downtime-minutes { text-align: right; white-space: nowrap; }
+    .downtime-empty {
+      padding: 26px 14px;
+      color: var(--ink-soft);
+      font-weight: 700;
+      text-align: center;
+    }
+    .error-banner {
+      display: none;
+      margin-bottom: 12px;
+      padding: 10px 12px;
+      border: 1px solid #f3b8b5;
+      border-radius: 8px;
+      background: #fff3f2;
+      color: #a52a25;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    html.embed-mode .dashboard-shell { padding: 0 12px 12px; }
+    html.embed-mode .page-head { display: none; }
+
+    @media (max-width: 1050px) {
+      .kpi-row { grid-template-columns: repeat(3, minmax(140px, 1fr)); }
+      .shift-kpi-row { grid-template-columns: 1fr; }
+      .chart-grid { grid-template-columns: 1fr; }
+      .chart-box { min-height: 220px; }
+    }
+    @media (max-width: 680px) {
+      .dashboard-shell { padding: 10px; }
+      html.embed-mode .dashboard-shell { padding: 0 8px 10px; }
+      .page-head { align-items: flex-start; flex-direction: column; }
+      .page-actions { width: 100%; justify-content: space-between; }
+      .kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .shift-kpi-row { gap: 8px; }
+      .kpi-card { min-height: 82px; }
+      .kpi-value { font-size: 29px; }
+      .chart-box { min-height: 220px; padding: 14px 10px 12px; }
+      .chart-canvas-wrap { height: 210px; }
+      .chart-box-head { flex-direction: column; }
+      .legend { justify-content: flex-start; }
+      .history-note { text-align: left; }
+    }
+  </style>
+</head>
+<body>
+  <main class="dashboard-shell">
+    <header class="page-head">
+      <div>
+        <h1 class="page-title">Shift Report</h1>
+        <p class="page-subtitle">Current-day production KPIs and all-time shift report totals</p>
+      </div>
+      <div class="page-actions">
+        <span id="kpiMeta">Loading...</span>
+        <button id="refreshBtn" class="refresh-btn" type="button">Refresh</button>
+      </div>
+    </header>
+
+    <div id="errorBanner" class="error-banner" role="alert"></div>
+
+    <section class="kpi-row" aria-label="Current day shift report KPIs">
+      <article class="kpi-card">
+        <div class="kpi-label">Tons Today</div>
+        <div><span id="tonsToday" class="kpi-value">--</span><span class="kpi-unit">tons</span></div>
+        <div class="kpi-date current-date">Current report date</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Coils Today</div>
+        <div><span id="coilsToday" class="kpi-value">--</span><span class="kpi-unit">coils</span></div>
+        <div class="kpi-date current-date">Current report date</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Linear Feet Today</div>
+        <div><span id="linearFeetToday" class="kpi-value">--</span><span class="kpi-unit">ft</span></div>
+        <div class="kpi-date current-date">Current report date</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Reports Today</div>
+        <div><span id="reportsToday" class="kpi-value">--</span><span class="kpi-unit">reports</span></div>
+        <div class="kpi-date current-date">Current report date</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Downtime Today</div>
+        <div><span id="downtimeToday" class="kpi-value">--</span><span class="kpi-unit">min</span></div>
+        <div class="kpi-date current-date">Current report date</div>
+      </article>
+    </section>
+
+    <section id="shiftKpiRow" class="shift-kpi-row" aria-label="Current day KPIs by shift"></section>
+
+    <section class="chart-grid">
+      <article class="chart-box">
+        <div class="chart-box-head">
+          <div>
+            <div class="chart-box-title">Employee Tons — Current Month</div>
+            <div class="chart-box-subtitle">Current calendar month; shared-operator tons are split evenly</div>
+          </div>
+          <div id="employeeLegend" class="legend"><span class="legend-item"><span class="legend-dot" style="background:#233658"></span>Current month tons</span></div>
+        </div>
+        <div class="chart-canvas-wrap">
+          <canvas id="employeeTonsChart" aria-label="Employee tons bar chart"></canvas>
+          <div id="employeeEmpty" class="chart-empty">No employee shift data is available.</div>
+        </div>
+      </article>
+
+      <article class="chart-box">
+        <div class="chart-box-head">
+          <div>
+            <div class="chart-box-title">Shift Tons — Current Week</div>
+            <div id="currentWeekSubtitle" class="chart-box-subtitle">Current week totals by First, Second, and Third Shift</div>
+          </div>
+          <div class="legend" aria-label="Shift color legend">
+            <span class="legend-item"><span class="legend-dot" style="background:#233658"></span>First</span>
+            <span class="legend-item"><span class="legend-dot" style="background:#f1a91e"></span>Second</span>
+            <span class="legend-item"><span class="legend-dot" style="background:#22b8cf"></span>Third</span>
+          </div>
+        </div>
+        <div class="chart-canvas-wrap">
+          <canvas id="shiftTonsChart" aria-label="Shift tons bar chart"></canvas>
+          <div id="shiftEmpty" class="chart-empty">No shift totals are available.</div>
+        </div>
+      </article>
+    </section>
+
+    <article class="chart-box weekly-chart-box">
+      <div class="chart-box-head">
+        <div>
+          <div class="chart-box-title">Weekly Shift Tons</div>
+          <div class="chart-box-subtitle">Most recent 12 weeks from all submitted shift reports</div>
+        </div>
+        <div class="legend" aria-label="Shift color legend">
+          <span class="legend-item"><span class="legend-dot" style="background:#233658"></span>First</span>
+          <span class="legend-item"><span class="legend-dot" style="background:#f1a91e"></span>Second</span>
+          <span class="legend-item"><span class="legend-dot" style="background:#22b8cf"></span>Third</span>
+        </div>
+      </div>
+      <div class="chart-canvas-wrap">
+        <canvas id="weeklyShiftChart" aria-label="Weekly tons by shift line chart"></canvas>
+        <div id="weeklyEmpty" class="chart-empty">No weekly shift totals are available.</div>
+      </div>
+    </article>
+
+    <article class="chart-box downtime-box">
+      <div class="chart-box-head">
+        <div>
+          <div class="chart-box-title">Weekly Downtime Reasons</div>
+          <div class="chart-box-subtitle">Planned and unplanned downtime reported during the most recent 12 weeks</div>
+        </div>
+      </div>
+      <div class="downtime-table-wrap">
+        <table class="downtime-table">
+          <thead><tr><th>Week of</th><th>Shift</th><th>Type</th><th>Reason</th><th class="downtime-minutes">Minutes</th></tr></thead>
+          <tbody id="downtimeTableBody"></tbody>
+        </table>
+        <div id="downtimeEmpty" class="downtime-empty" hidden>No downtime reasons were reported in the past 12 weeks.</div>
+      </div>
+    </article>
+
+    <div id="historyNote" class="history-note">Loading full shift report history...</div>
+  </main>
+
+  <script>
+    if (new URLSearchParams(window.location.search).get("embed") === "1") {
+      document.documentElement.classList.add("embed-mode");
+    }
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
+  <script type="module">
+    import { getPersistentSession } from "./auth.js";
+
+    const API_ENDPOINTS = [
+      "https://cap-auth-server.onrender.com/api/shift-report-dashboard",
+      "https://cap-auth-server-1.onrender.com/api/shift-report-dashboard"
+    ];
+    const palette = {
+      navy: "#233658",
+      gold: "#f1a91e",
+      cyan: "#22b8cf",
+      soft: "#6a7893",
+      grid: "#e7edf7"
+    };
+    const numberFormatter = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+    const dateFormatter = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/New_York",
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+      year: "numeric"
+    });
+    let employeeChart = null;
+    let shiftChart = null;
+    let weeklyShiftChart = null;
+
+    const els = {
+      meta: document.getElementById("kpiMeta"),
+      refresh: document.getElementById("refreshBtn"),
+      error: document.getElementById("errorBanner"),
+      history: document.getElementById("historyNote"),
+      tons: document.getElementById("tonsToday"),
+      coils: document.getElementById("coilsToday"),
+      linearFeet: document.getElementById("linearFeetToday"),
+      reports: document.getElementById("reportsToday"),
+      downtime: document.getElementById("downtimeToday"),
+      shiftKpis: document.getElementById("shiftKpiRow"),
+      employeeEmpty: document.getElementById("employeeEmpty"),
+      employeeLegend: document.getElementById("employeeLegend"),
+      shiftEmpty: document.getElementById("shiftEmpty"),
+      currentWeekSubtitle: document.getElementById("currentWeekSubtitle"),
+      weeklyEmpty: document.getElementById("weeklyEmpty"),
+      downtimeBody: document.getElementById("downtimeTableBody"),
+      downtimeEmpty: document.getElementById("downtimeEmpty")
+    };
+
+    const parseYmd = (value) => {
+      const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!match) return null;
+      return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12, 0, 0);
+    };
+    const formatDate = (value) => {
+      const parsed = parseYmd(value);
+      return parsed ? dateFormatter.format(parsed) : "Current report date";
+    };
+    const compactDate = (value) => {
+      const parsed = parseYmd(value);
+      return parsed ? parsed.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "--";
+    };
+    const compactMonth = (value) => {
+      const match = String(value || "").match(/^(\d{4})-(\d{2})$/);
+      if (!match) return String(value || "");
+      return new Date(Number(match[1]), Number(match[2]) - 1, 1)
+        .toLocaleDateString("en-US", { month: "short", year: "2-digit" });
+    };
+    const setNumber = (element, value) => {
+      if (element) element.textContent = numberFormatter.format(Number(value) || 0);
+    };
+    const escapeHtml = (value) => String(value ?? "")
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#039;");
+    const fetchDashboard = async (token) => {
+      let lastError = null;
+      for (const endpoint of API_ENDPOINTS) {
+        try {
+          const response = await fetch(endpoint, {
+            headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+            cache: "no-store"
+          });
+          const payload = await response.json().catch(() => ({}));
+          if (response.status === 401) throw new Error("Your BI session has expired. Sign in again.");
+          if (response.status === 403) throw new Error("Your account does not have Shift Report dashboard access.");
+          if (!response.ok) throw new Error(payload?.error || "Unable to load shift report data.");
+          return payload;
+        } catch (error) {
+          lastError = error;
+          if (/session has expired|does not have/i.test(error.message || "")) throw error;
+        }
+      }
+      throw lastError || new Error("Unable to reach the shift report dashboard service.");
+    };
+
+    const chartFont = { family: "'Titillium Web', sans-serif", weight: "700" };
+    const buildEmployeeChart = (rows) => {
+      employeeChart?.destroy();
+      els.employeeEmpty.style.display = rows.length ? "none" : "grid";
+      if (!rows.length) return;
+      const canvas = document.getElementById("employeeTonsChart");
+      const colors = rows.map((_row, index) => index === 0 ? palette.gold : palette.navy);
+      const labelColors = rows.map((_row, index) => index === 0 ? palette.navy : "#ffffff");
+      employeeChart = new Chart(canvas, {
+        type: "bar",
+        plugins: [ChartDataLabels],
+        data: {
+          labels: rows.map((row) => row.employee),
+          datasets: [{
+            label: "Current Month Tons",
+            data: rows.map((row) => row.tons),
+            backgroundColor: colors,
+            borderColor: colors,
+            borderWidth: 1,
+            borderRadius: 4,
+            maxBarThickness: 24,
+            labelColors
+          }]
+        },
+        options: {
+          indexAxis: "y",
+          responsive: true,
+          maintainAspectRatio: false,
+          layout: { padding: { top: 4, right: 54, bottom: 4, left: 2 } },
+          plugins: {
+            legend: { display: false },
+            tooltip: { callbacks: { label: (context) => `${numberFormatter.format(context.raw || 0)} tons` } },
+            datalabels: {
+              anchor: "end",
+              align: "end",
+              clamp: true,
+              clip: false,
+              borderRadius: 4,
+              padding: { top: 2, right: 5, bottom: 2, left: 5 },
+              backgroundColor: (context) => context.dataset.backgroundColor[context.dataIndex],
+              color: (context) => context.dataset.labelColors[context.dataIndex],
+              font: { ...chartFont, size: 10 },
+              formatter: (value) => numberFormatter.format(value)
+            }
+          },
+          scales: {
+            x: {
+              beginAtZero: true,
+              ticks: { color: palette.navy, font: chartFont, callback: (value) => numberFormatter.format(value) },
+              grid: { color: palette.grid },
+              border: { display: false }
+            },
+            y: {
+              ticks: { color: palette.navy, font: { ...chartFont, size: 11 } },
+              grid: { display: false },
+              border: { display: false }
+            }
+          }
+        }
+      });
+    };
+
+    const buildShiftChart = (rows) => {
+      shiftChart?.destroy();
+      els.shiftEmpty.style.display = rows.length ? "none" : "grid";
+      if (!rows.length) return;
+      const colorsByShift = { First: palette.navy, Second: palette.gold, Third: palette.cyan };
+      const colors = rows.map((row) => colorsByShift[row.shift] || palette.soft);
+      const labelColors = rows.map((row) => row.shift === "Second" ? palette.navy : "#ffffff");
+      shiftChart = new Chart(document.getElementById("shiftTonsChart"), {
+        type: "bar",
+        plugins: [ChartDataLabels],
+        data: {
+          labels: rows.map((row) => row.shift),
+          datasets: [{
+            label: "Current Week Tons",
+            data: rows.map((row) => Number(row.tons) || 0),
+            backgroundColor: colors,
+            borderColor: colors,
+            borderWidth: 1,
+            borderRadius: 4,
+            maxBarThickness: 58,
+            labelColors
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          layout: { padding: { top: 18, right: 8, bottom: 4, left: 4 } },
+          plugins: {
+            legend: { display: false },
+            tooltip: { callbacks: { label: (context) => `${numberFormatter.format(context.raw || 0)} tons` } },
+            datalabels: {
+              anchor: "center",
+              align: "center",
+              clamp: true,
+              clip: true,
+              borderRadius: 4,
+              padding: { top: 2, right: 4, bottom: 2, left: 4 },
+              backgroundColor: (context) => context.dataset.backgroundColor[context.dataIndex],
+              color: (context) => context.dataset.labelColors[context.dataIndex],
+              font: { ...chartFont, size: 9 },
+              formatter: (value) => value > 0 ? numberFormatter.format(value) : ""
+            }
+          },
+          scales: {
+            x: {
+              ticks: { color: palette.navy, font: { ...chartFont, size: 11 } },
+              grid: { display: false },
+              border: { display: false }
+            },
+            y: {
+              beginAtZero: true,
+              ticks: { color: palette.navy, font: chartFont, callback: (value) => numberFormatter.format(value) },
+              grid: { color: palette.grid },
+              border: { display: false }
+            }
+          }
+        }
+      });
+    };
+
+    const renderShiftKpis = (rows) => {
+      const colors = { First: palette.navy, Second: palette.gold, Third: palette.cyan };
+      const byShift = new Map(rows.map((row) => [row.shift, row]));
+      els.shiftKpis.innerHTML = ["First", "Second", "Third"].map((shift) => {
+        const row = byShift.get(shift) || {};
+        return `
+          <article class="shift-kpi-card" style="--shift-color:${colors[shift]}">
+            <div class="shift-kpi-title">${shift} Shift Today</div>
+            <div>
+              <div class="shift-metric-label">Tons</div>
+              <div class="shift-metric-value">${numberFormatter.format(Number(row.tons) || 0)}</div>
+            </div>
+            <div>
+              <div class="shift-metric-label">Downtime</div>
+              <div class="shift-metric-value">${numberFormatter.format(Number(row.downtimeMinutes) || 0)}<span class="kpi-unit">min</span></div>
+            </div>
+          </article>`;
+      }).join("");
+    };
+
+    const buildWeeklyShiftChart = (rows) => {
+      weeklyShiftChart?.destroy();
+      els.weeklyEmpty.style.display = rows.length ? "none" : "grid";
+      if (!rows.length) return;
+      const makeDataset = (shift, color, labelColor) => ({
+        label: `${shift} Shift`,
+        data: rows.map((row) => Number(row[shift]) || 0),
+        borderColor: color,
+        backgroundColor: color,
+        pointBackgroundColor: color,
+        pointBorderColor: "#ffffff",
+        pointBorderWidth: 2,
+        pointRadius: 4,
+        pointHoverRadius: 6,
+        borderWidth: 3,
+        tension: 0.28,
+        fill: false,
+        labelColor
+      });
+      weeklyShiftChart = new Chart(document.getElementById("weeklyShiftChart"), {
+        type: "line",
+        plugins: [ChartDataLabels],
+        data: {
+          labels: rows.map((row) => compactDate(row.week)),
+          datasets: [
+            makeDataset("First", palette.navy, "#ffffff"),
+            makeDataset("Second", palette.gold, palette.navy),
+            makeDataset("Third", palette.cyan, "#ffffff")
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          layout: { padding: { top: 30, right: 18, bottom: 4, left: 4 } },
+          plugins: {
+            legend: { display: false },
+            tooltip: { callbacks: { label: (context) => `${context.dataset.label}: ${numberFormatter.format(context.raw || 0)} tons` } },
+            datalabels: {
+              align: (context) => context.datasetIndex === 1 ? "bottom" : "top",
+              anchor: "end",
+              clamp: true,
+              clip: false,
+              borderRadius: 4,
+              padding: { top: 2, right: 5, bottom: 2, left: 5 },
+              backgroundColor: (context) => context.dataset.borderColor,
+              color: (context) => context.dataset.labelColor,
+              font: { ...chartFont, size: 10 },
+              formatter: (value) => value > 0 ? numberFormatter.format(value) : ""
+            }
+          },
+          scales: {
+            x: {
+              ticks: { color: palette.navy, font: chartFont, maxRotation: 45, minRotation: 0 },
+              grid: { color: palette.grid },
+              border: { display: false }
+            },
+            y: {
+              beginAtZero: true,
+              title: { display: true, text: "Tons", color: palette.navy, font: chartFont },
+              ticks: { color: palette.navy, font: chartFont, callback: (value) => numberFormatter.format(value) },
+              grid: { color: palette.grid },
+              border: { display: false }
+            }
+          }
+        }
+      });
+    };
+
+    const renderDowntimeTable = (rows) => {
+      els.downtimeBody.innerHTML = rows.map((row) => `
+        <tr>
+          <td>${escapeHtml(compactDate(row.week))}</td>
+          <td>${escapeHtml(row.shift)}</td>
+          <td>${escapeHtml(row.type)}</td>
+          <td>${escapeHtml(row.reason)}</td>
+          <td class="downtime-minutes">${Number(row.minutes) > 0 ? numberFormatter.format(row.minutes) : "—"}</td>
+        </tr>`).join("");
+      els.downtimeEmpty.hidden = rows.length > 0;
+    };
+
+    const render = (data) => {
+      const kpis = data?.kpis || {};
+      setNumber(els.tons, kpis.tons);
+      setNumber(els.coils, kpis.coils);
+      setNumber(els.linearFeet, kpis.linearFeet);
+      setNumber(els.reports, kpis.reports);
+      setNumber(els.downtime, kpis.downtimeMinutes);
+      document.querySelectorAll(".current-date").forEach((element) => { element.textContent = formatDate(data.today); });
+      renderShiftKpis(Array.isArray(data.todayShiftKpis) ? data.todayShiftKpis : []);
+      buildEmployeeChart(Array.isArray(data.employeeTonsCurrentMonth) ? data.employeeTonsCurrentMonth : []);
+      buildShiftChart(Array.isArray(data.currentWeekShiftTons) ? data.currentWeekShiftTons : []);
+      els.currentWeekSubtitle.textContent = `Week of ${compactDate(data.currentWeek)} • First, Second, and Third Shift`;
+      buildWeeklyShiftChart(Array.isArray(data.weeklyShiftTons) ? data.weeklyShiftTons : []);
+      renderDowntimeTable(Array.isArray(data.downtimeReasons) ? data.downtimeReasons : []);
+      const history = data?.history || {};
+      els.history.textContent = `${numberFormatter.format(history.reports || 0)} reports • ${compactDate(history.firstDate)} through ${compactDate(history.lastDate)} • duplicate submissions collapsed`;
+      els.meta.textContent = `Updated ${new Date(data.generatedAt || Date.now()).toLocaleString("en-US")}`;
+    };
+
+    const load = async () => {
+      els.refresh.disabled = true;
+      els.error.style.display = "none";
+      els.meta.textContent = "Loading...";
+      try {
+        const session = await getPersistentSession({ timeoutMs: 8000 });
+        if (!session?.access_token) {
+          window.top.location.replace("login.html");
+          return;
+        }
+        render(await fetchDashboard(session.access_token));
+      } catch (error) {
+        els.error.textContent = error.message || "Unable to load the Shift Report dashboard.";
+        els.error.style.display = "block";
+        els.meta.textContent = "Data unavailable";
+      } finally {
+        els.refresh.disabled = false;
+      }
+    };
+
+    els.refresh.addEventListener("click", load);
+    window.addEventListener("resize", () => {
+      employeeChart?.resize();
+      shiftChart?.resize();
+      weeklyShiftChart?.resize();
+    });
+    await load();
+    window.setInterval(load, 5 * 60 * 1000);
+  </script>
+</body>
+</html>

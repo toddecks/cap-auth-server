@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><script src="/bi-data-auth.js"></script>
+  <script>
+    window.EMBED_MODE = new URLSearchParams(window.location.search).get("embed") === "1";
+    if (window.EMBED_MODE) document.documentElement.classList.add("embed-mode");
+  </script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ad Traffic | CSP BI</title>
+  <link rel="icon" type="image/png" href="icon@2x.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Titillium+Web:wght@400;600;700;800&amp;display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --navy: #233658;
+      --navy-deep: #17243a;
+      --gold: #f1a91e;
+      --paper: #f2f5f9;
+      --white: #fff;
+      --ink: #172132;
+      --muted: #657187;
+      --line: #d9e0ea;
+      --green: #237a57;
+      --red: #b74337;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font-family: "Titillium Web", Arial, sans-serif; }
+    button, input, select { font: inherit; }
+    .topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 18px; min-height: 70px; padding: 12px clamp(18px, 4vw, 50px); background: var(--navy-deep); color: var(--white); box-shadow: 0 4px 18px rgba(14, 25, 42, .18); }
+    .brand { display: flex; align-items: center; gap: 16px; min-width: 0; }
+    .brand img { width: 142px; height: auto; display: block; }
+    .brand span { padding-left: 16px; border-left: 1px solid rgba(255,255,255,.25); font-size: 20px; font-weight: 800; }
+    .top-actions { display: flex; align-items: center; gap: 10px; }
+    .user { max-width: 260px; overflow: hidden; color: rgba(255,255,255,.72); text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+    .button { min-height: 40px; padding: 9px 15px; border: 1px solid transparent; border-radius: 6px; cursor: pointer; font-weight: 800; text-decoration: none; }
+    .button-light { border-color: rgba(255,255,255,.35); background: transparent; color: var(--white); }
+    .button-gold { background: var(--gold); color: var(--navy-deep); }
+    .page { width: min(1480px, calc(100% - 36px)); margin: 0 auto; padding: 34px 0 60px; }
+    .heading { display: flex; align-items: end; justify-content: space-between; gap: 24px; margin-bottom: 25px; }
+    .eyebrow { margin: 0 0 5px; color: #9a6600; font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+    h1 { margin: 0; color: var(--navy); font-size: clamp(34px, 5vw, 55px); line-height: 1; }
+    .subhead { margin: 10px 0 0; color: var(--muted); font-size: 17px; font-weight: 600; }
+    .filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--white); }
+    .field { display: grid; gap: 5px; }
+    .field-search { flex: 1 1 250px; }
+    label { color: var(--navy); font-size: 12px; font-weight: 800; text-transform: uppercase; }
+    select, input { min-height: 42px; padding: 9px 11px; border: 1px solid #bcc7d8; border-radius: 6px; background: var(--white); color: var(--ink); }
+    select:focus, input:focus, button:focus-visible, a:focus-visible { outline: 3px solid rgba(241,169,30,.35); outline-offset: 2px; }
+    .status { margin: 11px 2px 0; min-height: 24px; color: var(--muted); font-weight: 600; }
+    .status.error { color: var(--red); }
+    .metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 20px 0; }
+    .metric { min-height: 120px; padding: 19px; border: 1px solid var(--line); border-radius: 10px; background: var(--white); box-shadow: 0 7px 20px rgba(25, 44, 75, .05); }
+    .metric span { display: block; color: var(--muted); font-size: 13px; font-weight: 800; text-transform: uppercase; }
+    .metric strong { display: block; margin-top: 8px; color: var(--navy); font-size: 36px; line-height: 1; }
+    .metric small { display: block; margin-top: 9px; color: var(--muted); }
+    .panel-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, .56fr); gap: 16px; margin-bottom: 16px; }
+    .panel { border: 1px solid var(--line); border-radius: 10px; background: var(--white); overflow: hidden; }
+    .responses-panel { margin-bottom: 16px; }
+    .responses-table-wrap { max-height: 330px; }
+    .email-link { color: var(--navy); font-weight: 700; }
+    .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 16px 18px; border-bottom: 1px solid var(--line); }
+    .panel h2 { margin: 0; color: var(--navy); font-size: 21px; }
+    .bar-list { display: grid; gap: 13px; padding: 18px; }
+    .bar-row { display: grid; grid-template-columns: minmax(90px, 145px) 1fr auto; align-items: center; gap: 10px; }
+    .bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+    .bar-track { height: 11px; overflow: hidden; border-radius: 999px; background: #e8edf4; }
+    .bar-fill { height: 100%; min-width: 2px; border-radius: inherit; background: linear-gradient(90deg, var(--navy), #496b9c); }
+    .bar-value { min-width: 35px; color: var(--muted); text-align: right; font-weight: 800; }
+    .table-wrap { max-height: 620px; overflow: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th { position: sticky; top: 0; z-index: 2; padding: 11px 12px; background: var(--navy); color: var(--white); text-align: left; white-space: nowrap; }
+    td { padding: 11px 12px; border-bottom: 1px solid #e6ebf2; vertical-align: top; }
+    tbody tr:hover { background: #f7f9fc; }
+    .primary { color: var(--navy); font-weight: 800; }
+    .secondary { display: block; max-width: 270px; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+    .pill { display: inline-flex; padding: 3px 8px; border-radius: 999px; background: #e8eef7; color: var(--navy); font-size: 12px; font-weight: 800; white-space: nowrap; }
+    .pill.steel { background: #dcefe6; color: var(--green); }
+    .empty { padding: 40px 18px; color: var(--muted); text-align: center; font-weight: 700; }
+    .gate { display: grid; place-items: center; min-height: 70vh; text-align: center; }
+    .gate-card { max-width: 520px; padding: 34px; border: 1px solid var(--line); border-radius: 12px; background: var(--white); }
+    .gate-card h1 { font-size: 34px; }
+    .gate-card p { color: var(--muted); }
+    [hidden] { display: none !important; }
+    html.embed-mode,
+    html.embed-mode body { min-height: 0; background: #f6f9ff; overflow-x: hidden; }
+    html.embed-mode .topbar { display: none !important; }
+    html.embed-mode .page { width: 100%; margin: 0; padding: 0 12px 12px; }
+    html.embed-mode .heading { margin: 0 0 12px; padding: 0; }
+    html.embed-mode .heading > div { display: none; }
+    html.embed-mode .heading { justify-content: flex-end; }
+    html.embed-mode .filters { padding: 10px; border-color: #b7c7e2; border-radius: 8px; }
+    html.embed-mode .status { margin: 7px 2px; min-height: 20px; font-size: 13px; }
+    html.embed-mode .metric-grid { gap: 10px; margin: 10px 0 12px; }
+    html.embed-mode .metric { min-height: 84px; padding: 10px; border-color: #b7c7e2; border-radius: 8px; box-shadow: none; }
+    html.embed-mode .metric span { color: #233658; font-size: 12px; letter-spacing: .02em; }
+    html.embed-mode .metric strong { margin-top: 2px; font-size: 34px; }
+    html.embed-mode .metric small { margin-top: 3px; font-size: 11px; }
+    html.embed-mode .panel-grid { gap: 10px; margin-bottom: 10px; }
+    html.embed-mode .panel { border-color: #b7c7e2; border-radius: 8px; }
+    html.embed-mode .panel-head { min-height: 48px; padding: 10px 12px; }
+    html.embed-mode .panel h2 { font-size: 17px; }
+    html.embed-mode .bar-list { padding: 12px; }
+    html.embed-mode .table-wrap { max-height: none; }
+    @media (max-width: 980px) {
+      .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .panel-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 640px) {
+      .topbar { align-items: flex-start; }
+      .brand span, .user { display: none; }
+      .page { width: min(100% - 24px, 1480px); padding-top: 24px; }
+      .heading { display: block; }
+      .heading .button { display: inline-flex; margin-top: 18px; }
+      .metric-grid { grid-template-columns: 1fr; }
+      .metric { min-height: 96px; }
+      .bar-row { grid-template-columns: 100px 1fr auto; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="https://coilsteelprocessing.com/wp-content/uploads/2025/04/Artboard-144-1.svg" alt="Coil Steel Processing">
+      <span>Ad Traffic</span>
+    </div>
+    <div class="top-actions">
+      <span class="user" id="userEmail"></span>
+      <a class="button button-light" href="index.html">Back to BI</a>
+      <button class="button button-gold" id="logoutButton" type="button">Log out</button>
+    </div>
+  </header>
+
+  <div class="gate" id="loadingGate">
+    <div class="gate-card"><h1>Loading traffic data</h1><p>Verifying your BI access…</p></div>
+  </div>
+
+  <div class="gate" id="deniedGate" hidden>
+    <div class="gate-card">
+      <h1>Access restricted</h1>
+      <p>This dashboard is available only to administrators and users assigned Ad Traffic access.</p>
+      <a class="button button-gold" href="index.html">Return to BI</a>
+    </div>
+  </div>
+
+  <main class="page" id="dashboard" hidden>
+    <div class="heading">
+      <div>
+        <p class="eyebrow">Expansion landing page</p>
+        <h1>Ad traffic</h1>
+        <p class="subhead">Page visits, campaigns, engagement, IP-derived locations and device details.</p>
+      </div>
+      <button class="button button-gold" id="exportButton" type="button">Export CSV</button>
+    </div>
+
+    <section class="filters" aria-label="Traffic filters">
+      <div class="field">
+        <label for="dateRange">Date range</label>
+        <select id="dateRange">
+          <option value="7">Last 7 days</option>
+          <option value="30" selected>Last 30 days</option>
+          <option value="90">Last 90 days</option>
+          <option value="365">Last year</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="eventFilter">Event</label>
+        <select id="eventFilter"><option value="">All events</option></select>
+      </div>
+      <div class="field field-search">
+        <label for="searchInput">Search</label>
+        <input id="searchInput" type="search" placeholder="IP, city, source or campaign">
+      </div>
+      <button class="button button-gold" id="refreshButton" type="button">Refresh</button>
+    </section>
+    <p class="status" id="status" aria-live="polite"></p>
+
+    <section class="metric-grid" aria-label="Traffic summary">
+      <article class="metric"><span>Page views</span><strong id="pageViews">0</strong><small>Expansion page loads</small></article>
+      <article class="metric"><span>Unique visitors</span><strong id="uniqueVisitors">0</strong><small>Browser-based visitor IDs</small></article>
+      <article class="metric"><span>Sessions</span><strong id="sessions">0</strong><small>Distinct visits</small></article>
+      <article class="metric"><span>CTA actions</span><strong id="ctaActions">0</strong><small>Quote and phone clicks</small></article>
+    </section>
+
+    <section class="panel responses-panel" aria-labelledby="responsesTitle">
+      <div class="panel-head"><h2 id="responsesTitle">Form responses</h2><span class="pill" id="responseCount">0 responses</span></div>
+      <div class="table-wrap responses-table-wrap">
+        <table>
+          <thead><tr><th>Name</th><th>Company</th><th>Email</th></tr></thead>
+          <tbody id="responseRows"></tbody>
+        </table>
+        <div class="empty" id="responseEmpty">No form responses yet.</div>
+      </div>
+    </section>
+
+    <section class="panel-grid">
+      <article class="panel">
+        <div class="panel-head"><h2>Traffic by location</h2><span class="pill" id="locationCount">0 locations</span></div>
+        <div class="bar-list" id="locationBars"></div>
+      </article>
+      <article class="panel">
+        <div class="panel-head"><h2>Top sources</h2><span class="pill">Page views</span></div>
+        <div class="bar-list" id="sourceBars"></div>
+      </article>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Event activity</h2><span class="pill" id="rowCount">0 events</span></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Time</th><th>Event</th><th>Visitor / IP</th><th>Location</th><th>Source / Campaign</th><th>Device</th><th>Engagement</th></tr></thead>
+          <tbody id="trafficRows"></tbody>
+        </table>
+        <div class="empty" id="emptyState" hidden>No traffic matches these filters.</div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { getPersistentSession, getSupabase, loadRoles, getSiteUrl, signOut } from "./auth.js?v=20260731.1";
+
+    const API_URL = "https://cap-auth-server.onrender.com/api/expansion-traffic/admin";
+    const LEADS_API_URL = "https://cap-auth-server.onrender.com/api/expansion-leads/admin";
+    const state = { rows: [], filtered: [], responses: [], accessToken: "" };
+    const $ = (id) => document.getElementById(id);
+    const clean = (value) => String(value ?? "").trim();
+    const escapeHtml = (value) => clean(value)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    const eventName = (row) => clean(row.event_name || "page_view");
+    const isPageView = (row) => eventName(row) === "page_view";
+    const uniqueCount = (rows, field) => new Set(rows.map((row) => clean(row[field])).filter(Boolean)).size;
+    const fmt = (value) => Number(value || 0).toLocaleString();
+
+    function setStatus(message, error = false) {
+      $("status").textContent = message;
+      $("status").classList.toggle("error", error);
+    }
+
+    function formatDate(value) {
+      const date = new Date(value);
+      return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString([], { dateStyle: "short", timeStyle: "short" });
+    }
+
+    function referrerLabel(row) {
+      if (clean(row.utm_source)) return clean(row.utm_source);
+      try { return new URL(row.referrer).hostname.replace(/^www\./, ""); } catch (_) {}
+      return clean(row.referrer) ? "Referral" : "Direct";
+    }
+
+    function locationLabel(row) {
+      return [row.ip_city, row.ip_region, row.ip_country].map(clean).filter(Boolean).join(", ") || "Unknown";
+    }
+
+    function groupCounts(rows, labelFn, limit = 8) {
+      const counts = new Map();
+      rows.filter(isPageView).forEach((row) => {
+        const label = labelFn(row);
+        counts.set(label, (counts.get(label) || 0) + 1);
+      });
+      return Array.from(counts, ([label, count]) => ({ label, count }))
+        .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)).slice(0, limit);
+    }
+
+    function renderBars(containerId, items) {
+      const host = $(containerId);
+      if (!items.length) {
+        host.innerHTML = '<div class="empty">No page-view data yet.</div>';
+        return;
+      }
+      const max = Math.max(...items.map((item) => item.count), 1);
+      host.innerHTML = items.map((item) => `
+        <div class="bar-row">
+          <span class="bar-label" title="${escapeHtml(item.label)}">${escapeHtml(item.label)}</span>
+          <span class="bar-track"><span class="bar-fill" style="width:${Math.max(3, (item.count / max) * 100)}%"></span></span>
+          <span class="bar-value">${fmt(item.count)}</span>
+        </div>`).join("");
+    }
+
+    function metadataValue(row, key) {
+      return row.metadata && typeof row.metadata === "object" ? row.metadata[key] : null;
+    }
+
+    function renderTable(rows) {
+      $("rowCount").textContent = `${fmt(rows.length)} events`;
+      $("emptyState").hidden = rows.length !== 0;
+      $("trafficRows").innerHTML = rows.map((row) => {
+        const campaign = clean(row.utm_campaign || row.campaign_name);
+        const engagement = eventName(row) === "page_exit"
+          ? `${metadataValue(row, "activeSeconds") || 0}s active · ${metadataValue(row, "maxScrollDepth") || row.scroll_depth || 0}% scroll`
+          : `${row.scroll_depth || 0}% scroll`;
+        return `<tr>
+          <td><span class="primary">${escapeHtml(formatDate(row.visited_at))}</span><span class="secondary">${escapeHtml(row.timezone || "")}</span></td>
+          <td><span class="pill ${row.is_steel_company ? "steel" : ""}">${escapeHtml(eventName(row))}</span></td>
+          <td><span class="primary">${escapeHtml(row.ip_address || "IP unavailable")}</span><span class="secondary" title="${escapeHtml(row.visitor_id)}">${escapeHtml(row.visitor_id || "No visitor ID")}</span></td>
+          <td><span class="primary">${escapeHtml(locationLabel(row))}</span><span class="secondary">${escapeHtml([row.ip_latitude, row.ip_longitude].filter((v) => v !== null && v !== undefined).join(", "))}</span></td>
+          <td><span class="primary">${escapeHtml(referrerLabel(row))}</span><span class="secondary">${escapeHtml(campaign || row.referrer || "No campaign")}</span></td>
+          <td><span class="primary">${escapeHtml([row.device_type, row.browser].filter(Boolean).join(" · ") || "Unknown")}</span><span class="secondary">${escapeHtml(row.os || "")}</span></td>
+          <td><span class="primary">${escapeHtml(engagement)}</span><span class="secondary">Session ${escapeHtml(clean(row.session_id).slice(0, 12) || "—")}</span></td>
+        </tr>`;
+      }).join("");
+    }
+
+    function applyFilters() {
+      const query = clean($("searchInput").value).toLowerCase();
+      const selectedEvent = $("eventFilter").value;
+      state.filtered = state.rows.filter((row) => {
+        if (selectedEvent && eventName(row) !== selectedEvent) return false;
+        if (!query) return true;
+        return [row.ip_address, row.ip_city, row.ip_region, row.ip_country, row.utm_source, row.utm_campaign,
+          row.campaign_name, row.referrer, row.browser, row.os, row.event_name]
+          .some((value) => clean(value).toLowerCase().includes(query));
+      });
+      render();
+    }
+
+    function render() {
+      const rows = state.filtered;
+      const pageViews = rows.filter(isPageView);
+      $("pageViews").textContent = fmt(pageViews.length);
+      $("uniqueVisitors").textContent = fmt(uniqueCount(rows, "visitor_id"));
+      $("sessions").textContent = fmt(uniqueCount(rows, "session_id"));
+      $("ctaActions").textContent = fmt(rows.filter((row) => ["cta_click", "phone_click"].includes(eventName(row))).length);
+      const locations = groupCounts(rows, locationLabel);
+      $("locationCount").textContent = `${locations.length} locations`;
+      renderBars("locationBars", locations);
+      renderBars("sourceBars", groupCounts(rows, referrerLabel));
+      renderTable(rows);
+    }
+
+    function populateEvents() {
+      const current = $("eventFilter").value;
+      const names = Array.from(new Set(state.rows.map(eventName))).sort();
+      $("eventFilter").innerHTML = '<option value="">All events</option>' + names
+        .map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name.replace(/_/g, " "))}</option>`).join("");
+      if (names.includes(current)) $("eventFilter").value = current;
+    }
+
+    async function loadTraffic() {
+      setStatus("Loading expansion traffic…");
+      try {
+        const days = $("dateRange").value;
+        const response = await fetch(`${API_URL}?days=${encodeURIComponent(days)}&limit=10000`, {
+          headers: { Authorization: `Bearer ${state.accessToken}` },
+          credentials: "omit"
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || "Unable to load ad traffic.");
+        state.rows = Array.isArray(payload.rows) ? payload.rows : [];
+        state.filtered = state.rows.slice();
+        populateEvents();
+        applyFilters();
+        setStatus(`${fmt(state.rows.length)} activity events loaded · updated ${formatDate(payload.generatedAt)}`);
+      } catch (error) {
+        state.rows = [];
+        state.filtered = [];
+        render();
+        setStatus(error.message || "Unable to load ad traffic.", true);
+      }
+    }
+
+    function renderResponses(rows) {
+      $("responseCount").textContent = `${fmt(rows.length)} ${rows.length === 1 ? "response" : "responses"}`;
+      $("responseEmpty").hidden = rows.length !== 0;
+      $("responseRows").innerHTML = rows.map((row) => `<tr>
+        <td><span class="primary">${escapeHtml(row.name || "—")}</span></td>
+        <td>${escapeHtml(row.company || "—")}</td>
+        <td><a class="email-link" href="mailto:${escapeHtml(row.email)}">${escapeHtml(row.email || "—")}</a></td>
+      </tr>`).join("");
+    }
+
+    async function loadResponses() {
+      $("responseEmpty").hidden = false;
+      $("responseEmpty").textContent = "Loading form responses…";
+      try {
+        const response = await fetch(LEADS_API_URL, {
+          headers: { Authorization: `Bearer ${state.accessToken}` },
+          credentials: "omit"
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || "Unable to load form responses.");
+        state.responses = Array.isArray(payload.rows) ? payload.rows : [];
+        $("responseEmpty").textContent = "No form responses yet.";
+        renderResponses(state.responses);
+      } catch (error) {
+        state.responses = [];
+        renderResponses([]);
+        $("responseEmpty").hidden = false;
+        $("responseEmpty").textContent = error.message || "Unable to load form responses.";
+      }
+    }
+
+    async function loadDashboard() {
+      $("refreshButton").disabled = true;
+      try {
+        await Promise.all([loadTraffic(), loadResponses()]);
+      } finally {
+        $("refreshButton").disabled = false;
+      }
+    }
+
+    function csvCell(value) {
+      return `"${clean(value).replace(/"/g, '""')}"`;
+    }
+
+    function exportCsv() {
+      const columns = ["visited_at", "event_name", "visitor_id", "session_id", "ip_address", "ip_city", "ip_region", "ip_country", "ip_latitude", "ip_longitude", "utm_source", "utm_medium", "utm_campaign", "referrer", "device_type", "browser", "os", "timezone", "scroll_depth", "page_url"];
+      const lines = [columns.map(csvCell).join(",")].concat(state.filtered.map((row) => columns.map((key) => csvCell(row[key])).join(",")));
+      const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `csp-expansion-traffic-${new Date().toISOString().slice(0, 10)}.csv`;
+      link.click();
+      URL.revokeObjectURL(link.href);
+    }
+
+    async function initialize() {
+      const supabase = getSupabase();
+      const session = await getPersistentSession({ timeoutMs: 6000 });
+      if (!session?.user) {
+        if (window.EMBED_MODE) {
+          $("loadingGate").hidden = true;
+          $("deniedGate").hidden = false;
+          $("deniedGate").querySelector("p").textContent =
+            "Your BI session is still loading. Refresh the dashboard to reconnect without signing out.";
+          return;
+        }
+        const nextPage = window.EMBED_MODE ? "index.html" : "web-tracker.html";
+        const loginUrl = getSiteUrl(`login.html?next=${encodeURIComponent(nextPage)}`);
+        window.location.replace(loginUrl);
+        return;
+      }
+      const roles = await loadRoles(session.user.id).catch(() => []);
+      const allowed = roles.includes("operating_monitor") || roles.includes("admin") || roles.includes("website_leads")
+        || ["kyle@coilsteelprocessing.com", "josh@coilsteelprocessing.com"]
+          .includes(clean(session.user.email).toLowerCase());
+      $("loadingGate").hidden = true;
+      if (!allowed) {
+        $("deniedGate").hidden = false;
+        return;
+      }
+      state.accessToken = session.access_token;
+      $("userEmail").textContent = session.user.email || "";
+      $("dashboard").hidden = false;
+      await loadDashboard();
+    }
+
+    $("refreshButton").addEventListener("click", loadDashboard);
+    $("dateRange").addEventListener("change", loadTraffic);
+    $("eventFilter").addEventListener("change", applyFilters);
+    $("searchInput").addEventListener("input", applyFilters);
+    $("exportButton").addEventListener("click", exportCsv);
+    $("logoutButton").addEventListener("click", async () => {
+      await signOut();
+      window.location.replace(getSiteUrl("login.html"));
+    });
+    initialize().catch((error) => {
+      $("loadingGate").hidden = true;
+      $("deniedGate").hidden = false;
+      $("deniedGate").querySelector("p").textContent = error.message || "Unable to verify access.";
+    });
+  </script>
+</body>
+</html>

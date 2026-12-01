@@ -29,3 +29,6 @@ $('signout').addEventListener('click',async()=>{await client.auth.signOut();loca
 load();
 
 setInterval(()=>{if(!document.hidden&&!$('refresh').disabled)load();},60000);
+
+const reportTabs=[['Operating overview',null],['Production','newproduction.html'],['Shift Report','newshiftreport.html'],['Shipping','newshipping.html'],['Receiving','newreceiving.html'],['Performance','newperformance.html'],['Records','records.html'],['Customer Summary','newcustomersummary.html'],['Inventory','newinventory.html'],['Bonus Report','newbonusreport.html'],['ISO','newiso.html'],['Alarm Logs','monitor-alarm.html'],['Ad Traffic','web-tracker.html'],['OptiSigns','monitor-optisigns.html']];
+for(const [label,path] of reportTabs){const button=document.createElement('button');button.textContent=label;button.setAttribute('aria-selected',String(!path));button.onclick=()=>{for(const peer of $('tabs').children)peer.setAttribute('aria-selected',String(peer===button));$('overview').hidden=!!path;$('reportFrame').hidden=!path;if(path)$('reportFrame').src='/'+path+'?embed=1&viewer=1';};$('tabs').append(button);}

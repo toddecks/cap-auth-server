@@ -56,7 +56,7 @@ app.get("/", (req, res) => {
 
 app.get("/api/deploy-status", (_req, res) => {
   res.json({
-    biDataAccessMode: "role-gated-v3",
+    biDataAccessMode: "report-viewer-v5",
     operatingMonitorMode: "aggregate-viewer-v1",
     monitorProvisioning: monitorProvisioningStatus,
     service: "cap-auth-server",
@@ -311,6 +311,11 @@ const requireAdminAccess = requireRoleAccess(
   "Admin"
 );
 
+const requireMonitorReportAccess = requireRoleAccess(['admin','operating_monitor'],'Read-only report access required.','Monitor reports');
+app.get('/api/monitor-reports/optisigns',requireMonitorReportAccess,async(req,res)=>{
+ res.set('Cache-Control','private, no-store');
+ try{const {data,error}=await supabase.from('optisigns_revisions').select('asset_id,metadata,position,first_seen_at,last_seen_at,archived_at').order('first_seen_at',{ascending:false}).limit(1000);if(error)throw error;const status=await supabase.from('optisigns_connection').select('last_synced_at,last_error').eq('id',1).single();res.json({rows:data,refresh:status.data?.last_synced_at||null});}catch{res.status(503).json({error:'Saved screen content unavailable.'});}
+});
 require("./optisigns").registerOptisigns(app, {db:supabase,requireAdminAccess,encryptionSecret:AUTH_SERVICE_ROLE_KEY});
 
 app.get("/api/hr/admin/monitor-credentials",requireAdminAccess,(req,res)=>{
@@ -327,14 +332,14 @@ const requireHrAdminAccess = requireRoleAccess(
 );
 
 const requireWebsiteLeadAccess = requireRoleAccess(
-  ["admin", "website_leads"],
+  ["admin", "website_leads", "operating_monitor"],
   "Website traffic access is required.",
   "Website traffic",
   ["kyle@coilsteelprocessing.com", "josh@coilsteelprocessing.com"]
 );
 
 const requireShiftReportAccess = requireRoleAccess(
-  ["admin", "production"],
+  ["admin", "production", "operating_monitor"],
   "Shift report dashboard access is required.",
   "Shift report dashboard"
 );
@@ -345,7 +350,7 @@ app.get('/api/bi-records',
   requireRoleAccess(require('./bi-records').dashboardRoles,'BI report access is required.','BI Records'),
   require('./bi-records').handler(chartSupabase));
 app.get('/api/order-entry-performance',
-  requireRoleAccess(['admin','shipping_performance','shipping'],'Shipping Performance access is required.','Order-entry report'),
+  requireRoleAccess(['admin','shipping_performance','shipping','operating_monitor'],'Shipping Performance access is required.','Order-entry report'),
   require('./order-entry-performance').handler(chartSupabase));
 app.post('/api/internal/order-entry-sync',require('./order-entry-cloud-sync').handler({url:CHART_SUPABASE_URL,key:CHART_SERVICE_ROLE_KEY}));
 
@@ -7344,7 +7349,7 @@ app.get("/api/chart-data", require("./bi-data-access.cjs").gate({loadAccess:asyn
   const receivingDateColumn = "arrival_date";
   const limitRaw = Number(req.query.limit || 3000);
   const limit = Math.min(Math.max(Number.isFinite(limitRaw) ? limitRaw : 3000, 50), 250000);
-  const select = String(req.query.select || "*").trim() || "*";
+  const select = String(req.biDataSelect || req.query.select || "*").trim() || "*";
   const order = String(req.query.order || "").trim();
   const shipDateGte = String(req.query.ship_date_gte || "").trim();
   const shipDateLt = String(req.query.ship_date_lt || "").trim();
@@ -7467,7 +7472,7 @@ setImmediate(async()=>{
       const otherProfiles=await isolated.from("users").select("id").neq("id",user.id).limit(1);
       if(!otherProfiles.error&&otherProfiles.data?.length)throw new Error("ACCOUNT_PRIVACY_REVIEW_REQUIRED");
       const today=easternDateKey();
-      for(const [path,method,expected] of [[`/api/monitor/operating?start=${today}&end=${today}`,"GET",200],["/api/monitor/operating","POST",403],["/api/chart-data?table=psdata_loads_api","GET",403],["/api/hr/admin/users","GET",403],["/api/ai-chart","POST",403]]){
+      for(const [path,method,expected] of [[`/api/monitor/operating?start=${today}&end=${today}`,"GET",200],["/api/monitor/operating","POST",403],["/api/chart-data?table=psdata_loads","GET",403],["/api/hr/admin/users","GET",403],["/api/ai-chart","POST",403]]){
         const response=await fetch(`http://127.0.0.1:${PORT}${path}`,{method,headers:{Authorization:`Bearer ${token}`}});
         if(response.status!==expected)throw new Error("VIEWER_PERMISSION_CHECK_FAILED");
         if(expected===200){const body=await response.json();if(!Array.isArray(body.production)||!Array.isArray(body.downtime))throw new Error("VIEWER_REPORT_CHECK_FAILED");}

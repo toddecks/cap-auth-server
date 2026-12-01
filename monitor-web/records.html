@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head><script src="/bi-data-auth.js"></script>
+ <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>Records | CSP BI</title>
+ <link rel="icon" href="favicon.ico">
+ <link rel="preconnect" href="https://fonts.googleapis.com">
+ <link href="https://fonts.googleapis.com/css2?family=Titillium+Web:wght@400;600;700&display=swap" rel="stylesheet">
+ <link rel="stylesheet" href="records.css?v=20261118-small">
+</head>
+<body>
+ <main>
+  <a class="back" href="index.html">← Back to BI</a>
+  <header>
+   <h1>Records</h1>
+   <button id="refresh" class="refresh" type="button">↻ Refresh</button>
+  </header>
+  <nav class="record-tabs" role="tablist" aria-label="Record categories">
+   <button id="record-tab-all" role="tab" data-category="all" aria-selected="true" aria-controls="cards">All records</button>
+   <button id="record-tab-production" role="tab" data-category="production" aria-selected="false" aria-controls="cards" tabindex="-1">Production &amp; Shift Reports</button>
+   <button id="record-tab-shipping" role="tab" data-category="shipping" aria-selected="false" aria-controls="cards" tabindex="-1">Shipping</button>
+   <button id="record-tab-receiving" role="tab" data-category="receiving" aria-selected="false" aria-controls="cards" tabindex="-1">Receiving</button>
+   <button id="record-tab-admin" role="tab" data-category="admin" aria-selected="false" aria-controls="cards" tabindex="-1">Administration</button>
+  </nav>
+  <section class="filters" aria-label="Record filters">
+   <div class="segmented" role="group" aria-label="Record period"><button data-period="day" aria-pressed="true">By day</button><button data-period="month" aria-pressed="false">By month</button></div>
+   <label>Show<select id="scope"><option value="people">People &amp; production lines</option><option value="company">Company records</option></select></label>
+   <label>Year<select id="year"><option value="all">All available history</option></select></label>
+  </section>
+  <div class="statusline"><p id="status" role="status" aria-live="polite">Loading records…</p><button id="export" type="button" disabled>Download CSV</button></div>
+  <div id="error" role="alert" hidden></div>
+  <section id="cards" class="cards" role="tabpanel" aria-labelledby="record-tab-all" aria-busy="true" tabindex="0"></section>
+  <footer>Records reflect available PS Data history. Company totals include unassigned work; people rankings include only named staff. Production uses the processing start date, matching the Production tons reports. Current days and months may still be in progress.</footer>
+ </main>
+ <script type="module" src="records.js?v=20261118-small"></script>
+</body>
+</html>
