@@ -54,6 +54,7 @@ app.get("/", (req, res) => {
 
 app.get("/api/deploy-status", (_req, res) => {
   res.json({
+    biDataAccessMode: "role-gated-v3",
     service: "cap-auth-server",
     driverSurveyMode: "public-survey-results-exclusions-v14",
     biRecordsAccessMode: "production-shipping-receiving-admin-records-v2",
@@ -7316,7 +7317,11 @@ app.get("/api/shift-report-dashboard", requireShiftReportAccess, async (_req, re
 });
 
 // Production chart data endpoint for frontend chart rebuild pages
-app.get("/api/chart-data", async (req, res) => {
+app.get("/api/chart-data", require("./bi-data-access.cjs").gate({loadAccess:async(token)=>{
+  const {data,error}=await supabase.auth.getUser(token);
+  if(error||!data?.user?.id)return null;
+  return {user:data.user,roles:roleNamesFromRows(await fetchUserRoleRows(data.user.id))};
+}}), async (req, res) => {
   const allowedTables = new Set(["psdata_loads", "psdata_loads_api", "psdata_production_tags_api", "psdata_iso_complaints", "psdata_appt_in", "psdata_cust_inv", "psdata_cust_inv_active_api"]);
   const table = String(req.query.table || "psdata_loads_api").trim();
   const shipDateColumn = table === "psdata_loads_api" ? "shipDate" : "ship_date";
