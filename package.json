@@ -18,6 +18,10 @@
     "jsonwebtoken": "^9.0.0",
     "mssql": "12.7.14",
     "openai": "^4.0.0",
+    "pg": "8.23.1",
     "twilio": "^5.13.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.1"
   }
 }

@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Manage Users | CSP BI</title>
+  <meta name="robots" content="noindex,nofollow">
+  <link rel="icon" href="https://pxydsxadvmuffniluokk.supabase.co/storage/v1/object/public/email-assets/icon@2x.png?v=3">
+  <link rel="stylesheet" href="hr/styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <img src="hr/csp-logo.png" alt="Coil Steel Processing">
+        <div>
+          <h1>Manage Users</h1>
+          <p>Employee invitations and account access</p>
+        </div>
+      </div>
+      <div class="user-tools">
+        <span id="userEmail" class="user-email"></span>
+        <a class="button button-quiet" href="index.html">Back to BI</a>
+        <button id="signOutButton" class="button button-primary" type="button">Sign Out</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-main admin-main">
+    <div class="page-heading">
+      <div>
+        <h2>Employee Accounts</h2>
+        <p>Invite employees, manage employee access, and update sign-in information.</p>
+      </div>
+    </div>
+
+    <div id="pageMessage" class="message" role="status"></div>
+
+    <section class="admin-section invite-section">
+      <div>
+        <h3>Create Employee Account / Invite Employee</h3>
+        <p>Choose the employee’s permissions below. Their email confirmation only confirms the account; it does not open an app.</p>
+      </div>
+      <form id="inviteForm" class="invite-form">
+        <div class="invite-row">
+          <div class="field compact-field">
+            <label for="inviteEmail">Employee Email</label>
+            <input id="inviteEmail" type="email" autocomplete="email" placeholder="employee@example.com" required>
+          </div>
+          <button id="inviteButton" class="button button-primary" type="submit">Send Invite</button>
+        </div>
+        <div id="inviteRoleGroups" class="invite-site-groups"></div>
+      </form>
+    </section>
+
+    <section class="admin-section">
+      <div class="admin-toolbar">
+        <div>
+          <h3>Users</h3>
+          <p id="userCount">Loading employees...</p>
+        </div>
+        <div class="search-tools">
+          <label class="sr-only" for="userSearch">Search users</label>
+          <input id="userSearch" type="search" autocomplete="off" placeholder="Search by email">
+          <button id="refreshButton" class="button button-quiet" type="button">Refresh</button>
+        </div>
+      </div>
+
+      <div class="admin-table-wrap">
+        <table class="admin-table">
+          <colgroup>
+            <col class="login-column">
+            <col class="account-column">
+            <col class="access-column">
+            <col class="date-column">
+            <col class="actions-column">
+          </colgroup>
+          <thead>
+            <tr>
+              <th>Employee Login</th>
+              <th>Account</th>
+              <th>Employee Access</th>
+              <th>Last Sign In</th>
+              <th>Login Actions</th>
+            </tr>
+          </thead>
+          <tbody id="usersBody">
+            <tr><td colspan="5" class="table-empty">Loading employees...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import {
+      getAccessToken,
+      requireAdminAccess,
+      signOut
+    } from "./auth.js";
+
+    const API_BASE = "https://cap-auth-server.onrender.com";
+    const pageMessage = document.getElementById("pageMessage");
+    const userEmail = document.getElementById("userEmail");
+    const signOutButton = document.getElementById("signOutButton");
+    const inviteForm = document.getElementById("inviteForm");
+    const inviteEmail = document.getElementById("inviteEmail");
+    const inviteButton = document.getElementById("inviteButton");
+    const inviteRoleGroups = document.getElementById("inviteRoleGroups");
+    const userSearch = document.getElementById("userSearch");
+    const refreshButton = document.getElementById("refreshButton");
+    const userCount = document.getElementById("userCount");
+    const usersBody = document.getElementById("usersBody");
+    let searchTimer = 0;
+    const ROLE_GROUPS = [
+      {
+        name: "HR",
+        roles: [
+          { id: 20, label: "Employee", required: true },
+          { id: 23, label: "HR Admin" }
+        ]
+      },
+      {
+        name: "BI Reports",
+        roles: [
+          { id: 26, label: "Operating monitor (read-only; separate account)" },
+          { id: 1, label: "Admin" },
+          { id: 10, label: "AI Assistant" },
+          { id: 4, label: "Production" },
+          { id: 11, label: "Shipping Overview (BI report)" },
+          { id: 3, label: "Receiving" },
+          { id: 12, label: "Shipping Performance" },
+          { id: 13, label: "Customer Summary" },
+          { id: 7, label: "Inventory" },
+          { id: 9, label: "Bonus Report" },
+          { id: 15, label: "ISO" },
+          { id: 16, label: "Alarm Logs" },
+          { id: 17, label: "Quote Calculator" },
+          { id: 18, label: "Work Order Pricing" },
+          { id: 22, label: "Todd Requests" },
+          { id: 19, label: "Website Leads" }
+        ]
+      },
+      {
+        name: "Apps",
+        roles: [
+          { id: 25, label: "Shipping App (does not grant BI reports)" },
+          { id: 21, label: "Shift Reports" },
+          { id: 24, label: "NFL Pick’em" }
+        ]
+      },
+      {
+        name: "Other / Legacy Permissions",
+        roles: [
+          { id: 2, label: "Shipping (legacy)" },
+          { id: 5, label: "Live" },
+          { id: 6, label: "Finance" },
+          { id: 8, label: "Maintenance" }
+        ]
+      }
+    ];
+    let activeInviteGroup = "";
+    let inviteSelectedRoleIds = new Set(
+      ROLE_GROUPS.flatMap((group) => group.roles)
+        .filter((role) => role.required)
+        .map((role) => role.id)
+    );
+
+    const escapeHtml = (value) => String(value ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#039;");
+
+    const showMessage = (text, type = "") => {
+      pageMessage.textContent = text;
+      pageMessage.className = text ? `message show ${type}`.trim() : "message";
+    };
+
+    const resetInviteRoles = () => {
+      inviteSelectedRoleIds = new Set(
+        ROLE_GROUPS.flatMap((group) => group.roles)
+          .filter((role) => role.required)
+          .map((role) => role.id)
+      );
+      activeInviteGroup = "";
+    };
+
+    const renderInviteRoles = () => {
+      inviteRoleGroups.innerHTML = ROLE_GROUPS.map((group) => `
+        <section class="invite-site-picker">
+          <button
+            class="invite-site-button"
+            type="button"
+            data-invite-group="${escapeHtml(group.name)}"
+            aria-expanded="${activeInviteGroup === group.name ? "true" : "false"}"
+          >
+            <span>${escapeHtml(group.name)}</span>
+            <strong>
+              ${group.roles.filter((role) => inviteSelectedRoleIds.has(role.id) || (role.required && !inviteSelectedRoleIds.has(26))).length}
+              selected
+            </strong>
+            <span class="role-dropdown-icon" aria-hidden="true"></span>
+          </button>
+          <div class="invite-role-popover" ${activeInviteGroup === group.name ? "" : "hidden"}>
+            <div class="invite-popover-header">
+              <strong>${escapeHtml(group.name)} roles</strong>
+              <button class="invite-popover-close" type="button" data-close-invite-group aria-label="Close roles"></button>
+            </div>
+            <div class="role-options">
+            ${group.roles.map((role) => `
+              <label class="role-option">
+                <input
+                  type="checkbox"
+                  data-invite-role-id="${role.id}"
+                  data-invite-group-name="${escapeHtml(group.name)}"
+                  ${inviteSelectedRoleIds.has(role.id) || (role.required && !inviteSelectedRoleIds.has(26)) ? "checked" : ""}
+                  ${(role.required && !inviteSelectedRoleIds.has(26)) ? "disabled" : ""}
+                >
+                <span class="role-card">${escapeHtml(role.label)}</span>
+              </label>
+            `).join("")}
+            </div>
+          </div>
+        </section>
+      `).join("");
+    };
+
+    const roleIdsFromUser = (user) =>
+      new Set((Array.isArray(user.roles) ? user.roles : [])
+        .map((role) => Number(role.id ?? role.role_id))
+        .filter(Number.isInteger));
+
+    const renderRoleGroups = (selectedRoleIds, dataAttribute) => ROLE_GROUPS.map((group) => `
+      <section class="invite-role-group">
+        <div class="group-title">${escapeHtml(group.name)}</div>
+        <div class="role-options">
+          ${group.roles.map((role) => `
+            <label class="role-option">
+              <input
+                type="checkbox"
+                ${dataAttribute}="${role.id}"
+                ${selectedRoleIds.has(role.id) || (role.required && !selectedRoleIds.has(26)) ? "checked" : ""}
+                ${(role.required && !selectedRoleIds.has(26)) ? "disabled" : ""}
+              >
+              <span class="role-card">${escapeHtml(role.label)}</span>
+            </label>
+          `).join("")}
+        </div>
+      </section>
+    `).join("");
+
+    const formatDate = (value) => {
+      if (!value) return "Never";
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return "Never";
+      return new Intl.DateTimeFormat("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        hour: "numeric",
+        minute: "2-digit"
+      }).format(date);
+    };
+
+    const apiFetch = async (path, options = {}) => {
+      const token = await getAccessToken();
+      const headers = new Headers(options.headers || {});
+      headers.set("Authorization", `Bearer ${token}`);
+      if (options.body && !headers.has("Content-Type")) {
+        headers.set("Content-Type", "application/json");
+      }
+
+      const response = await fetch(`${API_BASE}${path}`, { ...options, headers });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || data.message || "The request could not be completed.");
+      }
+      return data;
+    };
+
+    const setRowBusy = (row, busy) => {
+      row.querySelectorAll("button, input").forEach((control) => {
+        control.disabled = busy;
+      });
+    };
+
+    const showRowStatus = (row, text, type = "") => {
+      const status = row.querySelector(".row-status");
+      status.textContent = text;
+      status.className = `row-status ${type}`.trim();
+    };
+
+    const renderUsers = (users) => {
+      userCount.textContent = `${users.length.toLocaleString()} employee account${users.length === 1 ? "" : "s"}`;
+
+      if (!users.length) {
+        usersBody.innerHTML = `<tr><td colspan="5" class="table-empty">No employees matched this search.</td></tr>`;
+        return;
+      }
+
+      usersBody.innerHTML = users.map((user) => {
+        const selectedRoleIds = roleIdsFromUser(user);
+        return `
+        <tr data-user-id="${escapeHtml(user.id)}" data-user-row="true">
+          <td class="email-cell">
+            <label class="sr-only" for="email-${escapeHtml(user.id)}">Employee email</label>
+            <input
+              id="email-${escapeHtml(user.id)}"
+              class="table-email"
+              type="email"
+              value="${escapeHtml(user.email)}"
+              data-original-email="${escapeHtml(user.email)}"
+            >
+            <div class="row-status" aria-live="polite"></div>
+          </td>
+          <td class="account-cell">
+            <span class="status-chip ${user.email_confirmed_at ? "status-active" : "status-pending"}">
+              ${user.email_confirmed_at ? "Confirmed" : "Pending"}
+            </span>
+            ${user.force_password_change ? `<span class="status-chip status-warning">Password Change</span>` : ""}
+          </td>
+          <td>
+            <button class="role-dropdown-button" type="button" aria-expanded="false">
+              <span>${user.has_hr_access ? "Allowed" : "Blocked"}</span>
+              <strong>${selectedRoleIds.size.toLocaleString()} roles</strong>
+              <span class="role-dropdown-icon" aria-hidden="true"></span>
+            </button>
+          </td>
+          <td class="last-sign-in-cell">${escapeHtml(formatDate(user.last_sign_in_at))}</td>
+          <td>
+            <div class="row-actions">
+              <button class="button button-primary temp-password-button" type="button">Send Temporary Password</button>
+              ${selectedRoleIds.has(26) ? `<button class="button revoke-monitor-button" type="button">Revoke Monitoring</button>` : ""}
+              <button class="button button-danger delete-user-button" type="button">Delete User</button>
+            </div>
+          </td>
+        </tr>
+        <tr class="user-details-row" data-details-for="${escapeHtml(user.id)}" hidden>
+          <td colspan="5">
+            <div class="user-role-editor">
+              <div class="user-role-editor-header">
+                <div>
+                  <h4>Roles for ${escapeHtml(user.email)}</h4>
+                  <p>Monitoring accounts use only the Operating Monitor role. Normal employee accounts retain the existing permissions workflow.</p>
+                </div>
+                <button class="button button-primary save-roles-button" type="button">Save Roles</button>
+              </div>
+              <div class="invite-role-groups">
+                ${renderRoleGroups(selectedRoleIds, "data-user-role-id")}
+              </div>
+            </div>
+          </td>
+        </tr>
+      `;
+      }).join("");
+    };
+
+    const loadUsers = async () => {
+      refreshButton.disabled = true;
+      usersBody.innerHTML = `<tr><td colspan="5" class="table-empty">Loading employees...</td></tr>`;
+
+      try {
+        const query = userSearch.value.trim();
+        const data = await apiFetch(`/api/hr/admin/users?search=${encodeURIComponent(query)}`);
+        renderUsers(Array.isArray(data.users) ? data.users : []);
+      } catch (error) {
+        usersBody.innerHTML = `<tr><td colspan="5" class="table-empty">Employees could not be loaded.</td></tr>`;
+        showMessage(error.message || "Unable to load employees.", "error");
+      } finally {
+        refreshButton.disabled = false;
+      }
+    };
+
+    inviteForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const email = inviteEmail.value.trim().toLowerCase();
+      const roles = Array.from(inviteSelectedRoleIds);
+      inviteButton.disabled = true;
+      showMessage(`Sending an invitation to ${email}...`);
+
+      try {
+        await apiFetch("/api/hr/admin/invitations", {
+          method: "POST",
+          body: JSON.stringify({ email, roles })
+        });
+        inviteForm.reset();
+        resetInviteRoles();
+        renderInviteRoles();
+        showMessage(`Invitation sent to ${email}.`, "success");
+      } catch (error) {
+        showMessage(error.message || "Unable to send the invitation.", "error");
+      } finally {
+        inviteButton.disabled = false;
+      }
+    });
+
+    inviteRoleGroups.addEventListener("click", (event) => {
+      if (event.target.closest("[data-close-invite-group]")) {
+        activeInviteGroup = "";
+        renderInviteRoles();
+        return;
+      }
+
+      const groupButton = event.target.closest("[data-invite-group]");
+      if (!groupButton) return;
+
+      const groupName = groupButton.dataset.inviteGroup || "";
+      activeInviteGroup = activeInviteGroup === groupName ? "" : groupName;
+      renderInviteRoles();
+    });
+
+    inviteRoleGroups.addEventListener("change", (event) => {
+      if (!event.target.matches("[data-invite-role-id]")) return;
+
+      const roleId = Number(event.target.dataset.inviteRoleId);
+      if (!Number.isInteger(roleId)) return;
+
+      if (event.target.checked) {
+        if (roleId === 26) inviteSelectedRoleIds.clear();
+        else inviteSelectedRoleIds.delete(26);
+        inviteSelectedRoleIds.add(roleId);
+      } else {
+        inviteSelectedRoleIds.delete(roleId);
+      }
+      activeInviteGroup = event.target.dataset.inviteGroupName || activeInviteGroup;
+      renderInviteRoles();
+    });
+
+    usersBody.addEventListener("change", (event) => {
+      if (!event.target.matches("[data-user-role-id]")) return;
+      const row = event.target.closest("tr[data-details-for]");
+      if (!row) return;
+      const monitor = row.querySelector('[data-user-role-id="26"]');
+      if (Number(event.target.dataset.userRoleId) === 26 && event.target.checked) {
+        row.querySelectorAll("[data-user-role-id]").forEach(input => { input.checked = input === monitor; input.disabled = false; });
+      } else if (event.target.checked && monitor) {
+        monitor.checked = false;
+      }
+    });
+
+    usersBody.addEventListener("click", async (event) => {
+      if (event.target.classList.contains("revoke-monitor-button")) {
+        const row = event.target.closest("tr[data-user-id]");
+        if (!row) return;
+        setRowBusy(row,true);
+        try {
+          await apiFetch(`/api/hr/admin/users/${encodeURIComponent(row.dataset.userId)}/monitor-access`, {method:"DELETE"});
+          await loadUsers();
+          showMessage("Monitoring access revoked. The next report request will be denied.","success");
+        } catch(error) {showRowStatus(row,error.message,"error");}
+        finally {setRowBusy(row,false);}
+        return;
+      }
+
+      if (event.target.classList.contains("save-roles-button")) {
+        const detailsRow = event.target.closest("tr[data-details-for]");
+        const targetUserId = detailsRow?.dataset.detailsFor;
+        const parentRow = usersBody.querySelector(`tr[data-user-id="${targetUserId || ""}"]`);
+        if (!targetUserId || !parentRow) return;
+
+        const roles = Array.from(detailsRow.querySelectorAll("[data-user-role-id]"))
+          .filter((input) => input.checked)
+          .map((input) => Number(input.dataset.userRoleId));
+
+        setRowBusy(parentRow, true);
+        detailsRow.querySelectorAll("button, input").forEach((control) => {
+          control.disabled = true;
+        });
+        showRowStatus(parentRow, "Saving roles...");
+
+        try {
+          const data = await apiFetch(`/api/hr/admin/users/${encodeURIComponent(targetUserId)}/roles`, {
+            method: "PUT",
+            body: JSON.stringify({ roles })
+          });
+          const savedRoles = new Set((Array.isArray(data.roles) ? data.roles : roles).map(Number));
+          const button = parentRow.querySelector(".role-dropdown-button");
+          const allowedLabel = savedRoles.has(20) ? "Allowed" : "Blocked";
+          if (button) {
+            button.querySelector("span").textContent = allowedLabel;
+            button.querySelector("strong").textContent = `${savedRoles.size.toLocaleString()} roles`;
+          }
+          detailsRow.querySelectorAll("[data-user-role-id]").forEach((input) => {
+            input.checked = savedRoles.has(Number(input.dataset.userRoleId));
+          });
+          showRowStatus(parentRow, "Roles updated.", "success");
+        } catch (error) {
+          showRowStatus(parentRow, error.message || "Role update failed.", "error");
+        } finally {
+          setRowBusy(parentRow, false);
+          detailsRow.querySelectorAll("button, input").forEach((control) => {
+            control.disabled = control.hasAttribute("data-user-role-id")
+              && Number(control.dataset.userRoleId) === 20
+              && !detailsRow.querySelector('[data-user-role-id="26"]')?.checked;
+          });
+        }
+        return;
+      }
+
+      const row = event.target.closest("tr[data-user-id]");
+      if (!row) return;
+      const userId = row.dataset.userId;
+
+      if (event.target.closest(".role-dropdown-button")) {
+        const detailsRow = usersBody.querySelector(`[data-details-for="${userId}"]`);
+        const button = row.querySelector(".role-dropdown-button");
+        if (detailsRow && button) {
+          const willOpen = detailsRow.hidden;
+          detailsRow.hidden = !willOpen;
+          button.setAttribute("aria-expanded", String(willOpen));
+        }
+        return;
+      }
+
+      if (event.target.classList.contains("temp-password-button")) {
+        const email = row.querySelector(".table-email").value;
+        if (!window.confirm(`Create a new temporary password for ${email}?`)) return;
+
+        setRowBusy(row, true);
+        showRowStatus(row, "Creating temporary password...");
+        try {
+          const data = await apiFetch(
+            `/api/hr/admin/users/${encodeURIComponent(userId)}/temporary-password`,
+            { method: "POST" }
+          );
+          const copied = await navigator.clipboard
+            .writeText(data.tempPassword)
+            .then(() => true)
+            .catch(() => false);
+          window.alert(
+            `Temporary password for ${email}:\n\n${data.tempPassword}\n\n`
+            + (copied ? "The password was copied to your clipboard." : "Copy this password before closing this message.")
+          );
+          showRowStatus(row, "Temporary password created.", "success");
+        } catch (error) {
+          showRowStatus(row, error.message || "Password reset failed.", "error");
+        } finally {
+          setRowBusy(row, false);
+        }
+      }
+
+      if (event.target.classList.contains("delete-user-button")) {
+        const email = row.querySelector(".table-email").value;
+        if (!window.confirm(`Delete ${email}? This removes the login account and all role assignments.`)) return;
+
+        setRowBusy(row, true);
+        showRowStatus(row, "Deleting user...");
+        try {
+          await apiFetch(`/api/hr/admin/users/${encodeURIComponent(userId)}`, {
+            method: "DELETE"
+          });
+          showMessage(`${email} was deleted.`, "success");
+          await loadUsers();
+        } catch (error) {
+          showRowStatus(row, error.message || "Delete failed.", "error");
+          setRowBusy(row, false);
+        }
+      }
+
+    });
+
+    userSearch.addEventListener("input", () => {
+      window.clearTimeout(searchTimer);
+      searchTimer = window.setTimeout(loadUsers, 300);
+    });
+    refreshButton.addEventListener("click", loadUsers);
+    signOutButton.addEventListener("click", signOut);
+
+    renderInviteRoles();
+
+    try {
+      const access = await requireAdminAccess();
+      if (access) {
+        userEmail.textContent = access.user.email || "";
+        await loadUsers();
+      }
+    } catch (error) {
+      showMessage(error.message || "Unable to open HR administration.", "error");
+    }
+  </script>
+</body>
+</html>

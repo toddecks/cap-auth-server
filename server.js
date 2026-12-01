@@ -165,6 +165,7 @@ const chartSupabase = CHART_SUPABASE_URL && CHART_SERVICE_ROLE_KEY
   ? createClient(CHART_SUPABASE_URL, CHART_SERVICE_ROLE_KEY)
   : null;
 const ROLE_DEFINITIONS = [
+  { id: 26, name: "operating_monitor" },
   { id: 1, name: "admin" },
   { id: 2, name: "shipping" },
   { id: 3, name: "receiving" },
@@ -200,6 +201,9 @@ const normalizeRoleName = (value) =>
     .replace(/[\s-]+/g, "_");
 
 const ensureKnownRoles = async () => {
+  // Refuse to overwrite a pre-existing role ID during a future deployment.
+  const { data: existingMonitorRole, error: monitorRoleError } = await supabase.from("roles").select("id,name").eq("id",26).maybeSingle();
+  if (monitorRoleError || (existingMonitorRole && existingMonitorRole.name !== "operating_monitor")) throw new Error("Monitoring role allocation needs administrator review.");
   const { error } = await supabase
     .from("roles")
     .upsert(ROLE_DEFINITIONS, { onConflict: "id" });
@@ -283,6 +287,14 @@ const requireRoleAccess = (requiredRoles, message, logLabel, allowedEmails = [])
   }
 };
 
+// Disabled by default. No service-role fallback for monitoring data.
+require("./monitoring").register(app, {
+  auth: supabase,
+  readRoles: async (id) => roleNamesFromRows(await fetchUserRoleRows(id)),
+  pool: getOptionalEnv("MONITORING_ENABLED") === "true" ? require("./monitoring").createPool(getOptionalEnv("MONITOR_DATABASE_URL")) : null,
+  enabled: getOptionalEnv("MONITORING_ENABLED") === "true"
+});
+
 const requireAdminAccess = requireRoleAccess(
   ["admin"],
   "Administrator access is required.",
@@ -347,7 +359,7 @@ const createHrInvitation = async (email, requestedRoles = []) => {
   const cleanEmail = String(email || "").trim().toLowerCase();
   const expiresAt = new Date(Date.now() + HR_INVITATION_TTL_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const resolvedRoleIds = await resolveRoleIds(requestedRoles);
-  const roleIds = Array.from(new Set([20, ...resolvedRoleIds]));
+  const roleIds = require("./monitoring").provisionRoleIds(resolvedRoleIds);
 
   await supabase
     .from("hr_invitations")
@@ -3594,7 +3606,7 @@ app.post("/api/create-user", requireAdminAccess, async (req, res) => {
   const cleanEmail = String(email).trim().toLowerCase();
 
   try {
-    const resolvedRoleIds = await resolveRoleIds([...roles, 20]);
+    const resolvedRoleIds = require("./monitoring").provisionRoleIds(await resolveRoleIds(roles));
     if (resolvedRoleIds.length === 0) {
       return res.status(400).json({ message: "No valid roles were selected." });
     }
@@ -3710,7 +3722,7 @@ app.post("/api/hr/register", async (req, res) => {
     const invitedRoleIds = Array.isArray(invitation?.metadata?.role_ids)
       ? invitation.metadata.role_ids
       : [];
-    const assignedRoleIds = Array.from(new Set([20, ...(await resolveRoleIds(invitedRoleIds))]));
+    const assignedRoleIds = require("./monitoring").provisionRoleIds(await resolveRoleIds(invitedRoleIds));
     const roleRows = assignedRoleIds.map((role_id) => ({
       user_id: createdUserId,
       role_id
@@ -4096,13 +4108,16 @@ const deleteUserHandler = async (req, res) => {
 
   try {
     // Delete role mappings first
-    await supabase.from("user_roles").delete().eq("user_id", id);
+    const roleDelete = await supabase.from("user_roles").delete().eq("user_id", id);
+    if (roleDelete.error) throw new Error("Unable to revoke account roles.");
 
     // Delete from users table
-    await supabase.from("users").delete().eq("id", id);
+    const profileDelete = await supabase.from("users").delete().eq("id", id);
+    if (profileDelete.error) throw new Error("Unable to remove account profile.");
 
     // Delete from Supabase Auth
-    await supabase.auth.admin.deleteUser(id);
+    const authDelete = await supabase.auth.admin.deleteUser(id);
+    if (authDelete.error) throw new Error("Roles revoked, but account removal needs administrator review.");
 
     return res.json({ success: true });
   } catch (err) {
@@ -4173,7 +4188,7 @@ const updateUserRolesHandler = async (req, res) => {
   }
 
   try {
-    const resolvedRoleIds = await resolveRoleIds([...roles, 20]);
+    const resolvedRoleIds = require("./monitoring").provisionRoleIds(await resolveRoleIds(roles));
 
     // Remove existing roles
     const { error: deleteError } = await supabase.from("user_roles").delete().eq("user_id", id);
@@ -4200,6 +4215,7 @@ const updateUserRolesHandler = async (req, res) => {
 app.put("/api/users/:id/roles", requireAdminAccess, updateUserRolesHandler);
 app.post("/api/users/:id/roles", requireAdminAccess, updateUserRolesHandler);
 app.put("/api/hr/admin/users/:id/roles", requireHrAdminAccess, updateUserRolesHandler);
+app.delete("/api/hr/admin/users/:id/monitor-access", requireHrAdminAccess, require("./monitoring").revokeHandler(supabase));
 app.post("/api/hr/admin/users/:id/roles", requireHrAdminAccess, updateUserRolesHandler);
 
 app.post("/api/users/:id/roles/add", requireAdminAccess, async (req, res) => {
@@ -4212,6 +4228,11 @@ app.post("/api/users/:id/roles/add", requireAdminAccess, async (req, res) => {
   }
 
   try {
+    const assigned = await fetchUserRoleRows(id);
+    const current = assigned.map(row => Number(row.role_id));
+    if (roleId === 26 || current.includes(26)) {
+      return res.status(400).json({error:"Manage monitoring access using Save Roles, not Add Role."});
+    }
     const { data: existing, error: existingError } = await supabase
       .from("user_roles")
       .select("user_id, role_id")
