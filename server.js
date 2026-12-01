@@ -32,6 +32,8 @@ function getOptionalEnv(name) {
   return String(process.env[name] || "").trim();
 }
 
+const monitorProvisioningStatus = {state:"pending"};
+let monitorCredentialSecret=null;
 const app = express();
 app.use(cors({
   origin: "*",
@@ -55,6 +57,8 @@ app.get("/", (req, res) => {
 app.get("/api/deploy-status", (_req, res) => {
   res.json({
     biDataAccessMode: "role-gated-v3",
+    operatingMonitorMode: "aggregate-viewer-v1",
+    monitorProvisioning: monitorProvisioningStatus,
     service: "cap-auth-server",
     driverSurveyMode: "public-survey-results-exclusions-v14",
     biRecordsAccessMode: "production-shipping-receiving-admin-records-v2",
@@ -288,12 +292,17 @@ const requireRoleAccess = (requiredRoles, message, logLabel, allowedEmails = [])
   }
 };
 
-// Disabled by default. No service-role fallback for monitoring data.
+// Monitor identities receive only the aggregate RPC result, never a BusinessDB credential.
 require("./monitoring").register(app, {
   auth: supabase,
   readRoles: async (id) => roleNamesFromRows(await fetchUserRoleRows(id)),
-  pool: getOptionalEnv("MONITORING_ENABLED") === "true" ? require("./monitoring").createPool(getOptionalEnv("MONITOR_DATABASE_URL")) : null,
-  enabled: getOptionalEnv("MONITORING_ENABLED") === "true"
+  readReport: async ({start,end}) => {
+    if (!chartSupabase) throw new Error("Report unavailable");
+    const {data,error}=await chartSupabase.rpc("get_operating_monitor_report",{p_start:start,p_end:end});
+    if(error)throw new Error("Report unavailable");
+    return data;
+  },
+  enabled: true
 });
 
 const requireAdminAccess = requireRoleAccess(
@@ -303,6 +312,13 @@ const requireAdminAccess = requireRoleAccess(
 );
 
 require("./optisigns").registerOptisigns(app, {db:supabase,requireAdminAccess,encryptionSecret:AUTH_SERVICE_ROLE_KEY});
+
+app.get("/api/hr/admin/monitor-credentials",requireAdminAccess,(req,res)=>{
+ res.set("Cache-Control","private, no-store");
+ if(req.authUser?.email?.toLowerCase()!=="todd@coilsteelprocessing.com")return res.status(403).json({error:"Owner access required."});
+ if(monitorProvisioningStatus.state!=="ready"||!monitorCredentialSecret)return res.status(404).json({error:"No new credentials are waiting."});
+ const result=monitorCredentialSecret;monitorCredentialSecret=null;return res.json(result);
+});
 
 const requireHrAdminAccess = requireRoleAccess(
   ["admin", "hr_admin"],
@@ -5272,7 +5288,7 @@ app.get("/api/pro/forms/email-preview", (req, res) => {
   `);
 });
 
-app.post("/api/ai-chart", async (req, res) => {
+app.post("/api/ai-chart", requireRoleAccess(["admin","ai_assistant"],"AI access is required.","AI"), async (req, res) => {
   try {
     const openai = getOpenAIClient();
     if (!openai) return res.status(503).json({ error: "AI not configured on this server." });
@@ -5803,7 +5819,7 @@ app.post("/api/quotes/extract", async (req, res) => {
   }
 });
 
-app.post("/api/ai-analyze", async (req, res) => {
+app.post("/api/ai-analyze", requireRoleAccess(["admin","ai_assistant"],"AI access is required.","AI"), async (req, res) => {
   try {
     const focus = String(req.body.focus || "").trim();
 
@@ -7435,3 +7451,30 @@ app.listen(PORT, () => {
 });
 
 require("./work-orders").register(app,{db:chartSupabase,requireAccess:requireRoleAccess(["admin","production","inventory"],"Production or inventory access is required.","Work orders")});
+
+setImmediate(async()=>{
+ try {
+  await ensureKnownRoles();
+  const {provisionViewer}=require("./monitor-provisioning");
+  const result=await provisionViewer({auth:supabase,email:"social@coilsteelprocessing.com",batch:"social-monitor-20261201",verifyAccess:async(user)=>{
+    const {data:link,error}=await supabase.auth.admin.generateLink({type:"magiclink",email:user.email});
+    if(error||!link?.properties?.hashed_token)throw new Error("VERIFY_LINK_FAILED");
+    const isolated=createClient(AUTH_SUPABASE_URL,AUTH_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
+    const verified=await isolated.auth.verifyOtp({token_hash:link.properties.hashed_token,type:"magiclink"});
+    const token=verified.data?.session?.access_token;
+    if(verified.error||!token)throw new Error("VERIFY_SESSION_FAILED");
+    try{
+      const otherProfiles=await isolated.from("users").select("id").neq("id",user.id).limit(1);
+      if(!otherProfiles.error&&otherProfiles.data?.length)throw new Error("ACCOUNT_PRIVACY_REVIEW_REQUIRED");
+      const today=easternDateKey();
+      for(const [path,method,expected] of [[`/api/monitor/operating?start=${today}&end=${today}`,"GET",200],["/api/monitor/operating","POST",403],["/api/chart-data?table=psdata_loads_api","GET",403],["/api/hr/admin/users","GET",403],["/api/ai-chart","POST",403]]){
+        const response=await fetch(`http://127.0.0.1:${PORT}${path}`,{method,headers:{Authorization:`Bearer ${token}`}});
+        if(response.status!==expected)throw new Error("VIEWER_PERMISSION_CHECK_FAILED");
+        if(expected===200){const body=await response.json();if(!Array.isArray(body.production)||!Array.isArray(body.downtime))throw new Error("VIEWER_REPORT_CHECK_FAILED");}
+      }
+    }finally{await isolated.auth.signOut({scope:"global"});}
+  },onCredential:(credential)=>{monitorCredentialSecret=credential}});
+
+  monitorProvisioningStatus.state=result.state;
+ } catch(error) {monitorProvisioningStatus.state="setup-needs-attention";monitorProvisioningStatus.reason=/^[A-Z_]+$/.test(error.message)?error.message:"PROVISIONING_FAILED";}
+});

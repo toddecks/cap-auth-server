@@ -27,3 +27,5 @@ async function load(){
 $('filters').addEventListener('submit',event=>{event.preventDefault();load();});
 $('signout').addEventListener('click',async()=>{await client.auth.signOut();location.replace('/login.html');});
 load();
+
+setInterval(()=>{if(!document.hidden&&!$('refresh').disabled)load();},60000);

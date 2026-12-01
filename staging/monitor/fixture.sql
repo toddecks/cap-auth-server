@@ -1,6 +1,7 @@
 -- Synthetic records only. Never copy production customer/employee data into staging.
 create role anon;
 create role authenticated;
+create role service_role;
 create table public.psdata_production_tags (
  id integer, production_day timestamp,processing_start_date date,machine_label text,shift_number integer,tag_tons numeric,
  customer_number text,control_number bigint

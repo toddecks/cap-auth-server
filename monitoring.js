@@ -17,7 +17,7 @@ function validPeriod(query) {
   const days=(Date.parse(end)-Date.parse(start))/86400000;
   return days>=0&&days<=30 ? {start,end}:null;
 }
-function register(app,{auth,readRoles,pool,enabled=false}) {
+function register(app,{auth,readRoles,pool,readReport,enabled=false}) {
   app.use('/api/monitor',async(req,res,next)=>{
     res.set('Cache-Control','private, no-store');
     if (!enabled) return res.status(404).json({error:'Monitoring is not enabled.'});
@@ -37,10 +37,10 @@ function register(app,{auth,readRoles,pool,enabled=false}) {
   app.get('/api/monitor/operating',async(req,res)=>{
     const period=validPeriod(req.query);
     if(!period)return res.status(400).json({error:'Choose a valid date range of at most 31 days. No other filters are accepted.'});
-    if(!pool)return res.status(503).json({error:'Monitoring data is not configured.'});
+    if(!pool&&!readReport)return res.status(503).json({error:'Monitoring data is not configured.'});
     try{
-      const result=await pool.query('select csp_monitor.operating_report($1::date,$2::date) as report',[period.start,period.end]);
-      return res.json(result.rows[0].report);
+      const report=readReport?await readReport(period):(await pool.query('select csp_monitor.operating_report($1::date,$2::date) as report',[period.start,period.end])).rows[0].report;
+      return res.json(report);
     }catch{return res.status(503).json({error:'Report unavailable; do not interpret missing data as zero.'});}
   });
   app.use('/api/monitor',(_req,res)=>res.status(403).json({error:'Report is outside the approved monitoring scope.'}));

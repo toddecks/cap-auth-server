@@ -2,6 +2,7 @@
 -- Do not grant either role to anon, authenticated, service_role, or application users.
 begin;
 create role csp_monitor_owner nologin noinherit nosuperuser nobypassrls;
+grant csp_monitor_owner to current_user;
 create role csp_monitor_reader nologin noinherit nosuperuser nobypassrls;
 create schema csp_monitor authorization csp_monitor_owner;
 revoke all on schema csp_monitor from public,anon,authenticated;
@@ -56,6 +57,14 @@ alter function csp_monitor.operating_report(date,date) owner to csp_monitor_owne
 revoke all on function csp_monitor.operating_report(date,date) from public,anon,authenticated;
 grant execute on function csp_monitor.operating_report(date,date) to csp_monitor_reader;
 alter default privileges for role csp_monitor_owner in schema csp_monitor revoke execute on functions from public;
+grant usage on schema csp_monitor to service_role;
+grant execute on function csp_monitor.operating_report(date,date) to service_role;
+create function public.get_operating_monitor_report(p_start date,p_end date) returns jsonb
+language sql stable security invoker set search_path='' as $$
+ select csp_monitor.operating_report(p_start,p_end);
+$$;
+revoke all on function public.get_operating_monitor_report(date,date) from public,anon,authenticated;
+grant execute on function public.get_operating_monitor_report(date,date) to service_role;
 commit;
 -- After production approval only: securely enable LOGIN/set a generated password through the
 -- database administration interface; save its connection URL in the host's secret environment.
