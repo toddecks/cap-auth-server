@@ -54,7 +54,7 @@ app.get("/", (req, res) => {
 
 app.get("/api/deploy-status", (_req, res) => {
   res.json({
-    biDataAccessMode: "role-gated-v1",
+    biDataAccessMode: "role-gated-v3",
     service: "cap-auth-server",
     driverSurveyMode: "public-survey-results-exclusions-v14",
     biRecordsAccessMode: "production-shipping-receiving-admin-records-v2",

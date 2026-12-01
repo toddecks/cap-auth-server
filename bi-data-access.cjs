@@ -13,8 +13,8 @@ const TABLE_ROLES=Object.freeze({
  psdata_active_setups:['production'],inbound_weight_variance_api:['receiving']
 });
 const hasAccess=(roles,table)=>Array.isArray(roles)&&!(roles.includes('operating_monitor')&&!roles.includes('admin'))&&!!TABLE_ROLES[table]&&(roles.includes('admin')||TABLE_ROLES[table].some(r=>roles.includes(r)));
-// Column-only selection: no embedding, RPCs, relation traversal, aliases or computed fields.
-const validSelect=value=>typeof value==='string'&&value.length<=4096&&value.split(',').every(v=>v==='*'||/^[A-Za-z_][A-Za-z0-9_]*$/.test(v));
+// Column-only selection: no embedding, RPCs, relation traversal or computed fields; flat column aliases are safe.
+const validSelect=value=>typeof value==='string'&&value.length<=4096&&value.split(',').every(v=>v==='*'||/^(?:[A-Za-z_][A-Za-z0-9_]*:)?[A-Za-z_][A-Za-z0-9_]*$/.test(v));
 function gate({loadAccess,table:fixedTable}){return async(req,res,next)=>{
  res.set('Cache-Control','private, no-store');
  if(req.method!=='GET'&&req.method!=='HEAD')return res.status(405).json({error:'Report data is read-only.'});
