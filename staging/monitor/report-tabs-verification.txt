@@ -1,0 +1,18 @@
+December 1, 2026 — approved production report expansion
+
+User authorized all existing BI analytics report tabs and the customer/employee breakdowns they show. Existing monitoring account and password were preserved; no invitations or scheduled runs were created.
+
+Live browser verification used the existing operating_monitor-only session:
+- All 13 analytics tabs are visible, plus the operating overview.
+- Production charts show current metrics; Shift Report and Records load employee breakdowns; Customer Summary, Bonus Report, Performance, Ad Traffic, and saved OptiSigns content render.
+- Inventory matches the saved database: 4,542 active tags, 22,278.093 tons (rounded to 22,278 in the report). Cached reads do not trigger external inventory sync.
+- Production, Shipping, Receiving, Inventory, ISO, Shift Report, Records, order-entry performance, Alarm Logs, Ad Traffic, and OptiSigns endpoints: HTTP 200.
+- Write request: 405. User administration, AI query, raw base table, export format, and private-field requests: 403.
+- Anonymous Ad Traffic list and traffic_list requests: 401.
+- Export/download controls disappear for the monitor; report iframe sandbox also omits download/pop-up/form privileges.
+
+Local verification: 20 monitoring, SQL-permission, provisioning, and BI Records tests; 12 report-gate, relay, normal-role, revocation, filter and response-projection tests passed.
+
+BusinessDB raw anon/authenticated grants remain revoked. No user or database administrative role was added. No refresh-success timestamp was invented; existing unknown freshness remains explicit in the operating overview.
+
+Quote Calculator, Work Order Pricing, Todd Requests, and NFL Pick'em remain separate applications rather than report grants.

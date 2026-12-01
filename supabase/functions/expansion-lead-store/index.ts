@@ -121,7 +121,7 @@ const authorizeLeadViewer = async (req: Request) => {
     .map((row) => row?.roles?.name)
     .filter(Boolean);
   const email = text(user.email, 254).toLowerCase();
-  if (!roles.some((role) => role === "admin" || role === "website_leads")
+  if (!roles.some((role) => role === "admin" || role === "website_leads" || role === "operating_monitor")
       && email !== "kyle@coilsteelprocessing.com") {
     return { error: "Website traffic access is required.", status: 403 };
   }
