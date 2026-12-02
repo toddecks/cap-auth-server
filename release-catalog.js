@@ -41,14 +41,16 @@ async function readReleaseCandidates(db,release){
  const pattern=key.length<4?String(release).trim():'%'+key.split('').join('%')+'%';
  const rows=[];
  for(let offset=0;;offset+=PAGE_SIZE){
+  const columns='scheduleDate,scheduleTime,poRel,carrierName,location,bolNumber,masterBolNumber,cancelLoad,unloadingDoor,customerNo,arrivalDate,arrivalTime,shipDate,shipTime';
   let query;
   if(key.length>=4&&typeof db.rpc==='function'){
-   query=db.rpc('shipping_release_candidates',{release_input:String(release).trim()});
+   query=db.rpc('shipping_release_candidates',{release_input:String(release).trim()}).select(columns);
   }else{
-   query=db.from('psdata_loads_api').or('poRel.ilike.'+pattern+(/^\d{6,12}$/.test(String(release))?',poRel.ilike.%'+String(release).slice(-3)+'%':''));
+   // from() is a query builder; filters exist only after select(). A short
+   // reference must not throw and take down the entire arrival batch.
+   query=db.from('psdata_loads_api').select(columns).or('poRel.ilike.'+pattern+(/^\d{6,12}$/.test(String(release))?',poRel.ilike.%'+String(release).slice(-3)+'%':''));
   }
   const {data,error}=await query
-   .select('scheduleDate,scheduleTime,poRel,carrierName,location,bolNumber,masterBolNumber,cancelLoad,unloadingDoor,customerNo,arrivalDate,arrivalTime,shipDate,shipTime')
    .order('scheduleDate').order('bolNumber').range(offset,offset+PAGE_SIZE-1);
   if(error)throw error;rows.push(...(data||[]));if(!data||data.length<PAGE_SIZE)return rows;
  }

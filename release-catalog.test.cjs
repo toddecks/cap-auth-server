@@ -59,3 +59,16 @@ test('failed indexed lookups are evicted and retried instead of cached as invali
  let calls=0;const db={rpc(){const q={select(){return q},order(){return q},range:async()=>++calls===1?{error:Error('pool busy')}:{data:[]}};return q;}};
  const {releaseCandidates}=require('./release-catalog');await assert.rejects(releaseCandidates(db,'123456'),/pool busy/);assert.deepEqual(await releaseCandidates(db,'123456'),[]);assert.equal(calls,2);
 });
+test('real Supabase builder handles short references without breaking an arrival batch',async()=>{
+ const {createClient}=require('@supabase/supabase-js');const requests=[];
+ const db=createClient('https://example.invalid','public-test-key',{auth:{persistSession:false,autoRefreshToken:false},global:{fetch:async(url,options)=>{
+  requests.push({url:String(url),body:options.body});
+  const rows=String(url).includes('/rpc/')?[{poRel:'73018',scheduleDate:'2026-12-02',scheduleTime:'09:00:00',location:'PROSPY',unloadingDoor:'SkidR'}]:[];
+  return new Response(JSON.stringify(rows),{status:200,headers:{'Content-Type':'application/json'}});
+ }}});
+ const rows=await require('./release-catalog').releaseCandidatesForMany(db,['73018','7','Text 12']);
+ assert.equal(rows.length,1);assert.equal(requests.length,3);
+ const short=requests.filter(r=>!r.url.includes('/rpc/')).map(r=>new URL(r.url).searchParams.get('or'));
+ assert.deepEqual(short.sort(),['(poRel.ilike.12)','(poRel.ilike.7)']);
+ assert.equal(require('./release-doors').doorMatches(rows,['73018','7'],'2026-12-02')['73018:PROSPY'].appointment_at,'2026-12-02T09:00:00');
+});
