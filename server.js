@@ -57,6 +57,7 @@ app.get("/", (req, res) => {
 app.get("/api/deploy-status", (_req, res) => {
   res.json({
     biDataAccessMode: "report-viewer-v5",
+    sadReviewMode: "prepared-snapshot-v1",
     operatingMonitorMode: "aggregate-viewer-v1",
     monitorProvisioning: monitorProvisioningStatus,
     service: "cap-auth-server",

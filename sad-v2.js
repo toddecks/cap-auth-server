@@ -23,14 +23,15 @@ const day=t=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'
 function normalizeReports(rows){const unique=new Map();for(const r of rows){if(/\btest\b/i.test(r.operator||''))continue;const k=[r.report_date,r.shift,r.operator].join('|');if(!unique.has(k)||r.submitted_at>unique.get(k).submitted_at)unique.set(k,r);}return [...unique.values()].map(r=>({...r,text:[r.maintenance_reason,r.unplanned_downtime_details,r.planned_downtime_details,r.additional_comments].filter(Boolean).join('\n')})).filter(r=>r.text.trim()&&!/^(n\/?a|none|no)$/i.test(r.text.trim()));}
 function analyze(raw,reports,days){
  const end=Date.parse(raw.end),start=end-days*864e5,priorStart=start-days*864e5;
+ const startDay=day(start),endDay=day(end);
  const daily=raw.daily||[],patterns=(raw.patterns||[]).map(p=>({...p,id:key(p),group:groupFor(p),current:Number(p['n'+days]||0),previous:Number(p['p'+days]||0)}));
  const indexed=new Map();for(const d of daily){const k=key(d);if(!indexed.has(k))indexed.set(k,[]);indexed.get(k).push({date:d.day,count:Number(d.n)});}
- for(const p of patterns){p.days=(indexed.get(p.id)||[]).filter(d=>d.date>=day(start)&&d.date<=day(end));p.activeDays=p.days.filter(d=>d.count).length;p.ratio=p.previous?p.current/p.previous:null;
+ for(const p of patterns){p.days=(indexed.get(p.id)||[]).filter(d=>d.date>=startDay&&d.date<=endDay);p.activeDays=p.days.filter(d=>d.count).length;p.ratio=p.previous?p.current/p.previous:null;
  p.signals=[];if(p.current>=5&&p.previous===0)p.signals.push('Not seen in prior window');if(p.current>=5&&p.previous>0&&p.ratio>=2)p.signals.push('At least twice the prior count');if(p.current>=5&&p.activeDays>=2)p.signals.push('Recurring across dates');
  p.reviewable=['AL','SF'].includes(p.alarm_type)&&p.signals.length>0;
  p.score=p.reviewable?Math.round(Math.min(100,20+Math.log2(p.current+1)*4+(p.ratio>=2?20:0)+(p.previous===0?10:0)+Math.min(p.activeDays,7)*2)):0;
  }
- const normalized=normalizeReports(reports).filter(r=>r.report_date>=day(start)&&r.report_date<=day(end));
+ const normalized=normalizeReports(reports).filter(r=>r.report_date>=startDay&&r.report_date<=endDay);
  const groups=GROUPS.map(([id,name,,rx])=>{
   const list=patterns.filter(p=>p.group===id&&p.current>0).sort((a,b)=>b.score-a.score||b.current-a.current);
   const reportMatches=normalized.filter(r=>rx.test(r.text)).map(r=>{
@@ -44,7 +45,7 @@ function analyze(raw,reports,days){
 function register(app,{db,requireAccess,getOpenAIClient}){
  let cache=null,pending=null,manuals=null;
  async function checked(q){const {data,error}=await q;if(error)throw error;return data;}
- async function snapshot(){if(cache&&Date.now()-cache.at<300000)return cache;if(pending)return pending;pending=(async()=>{
+ async function snapshot(){if(cache&&Date.now()-cache.at<30000)return cache;if(pending)return pending;pending=(async()=>{
  const raw=await checked(db.rpc('sad_v2_alarm_review',{p_end:new Date().toISOString()}));
  const reports=await checked(db.from('pro_shift_report_submissions').select('submission_id,submitted_at,report_date,operator,shift,maintenance_reason,maintenance_tech,maintenance_times,unplanned_downtime_minutes,unplanned_downtime_details,planned_downtime_details,additional_comments').gte('report_date',day(Date.parse(raw.end)-31*864e5)).order('report_date',{ascending:false}).limit(2000));
  cache={raw,reports,at:Date.now()};return cache;
