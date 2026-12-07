@@ -197,7 +197,8 @@ const ROLE_DEFINITIONS = [
   { id: 22, name: "todd_requests" },
   { id: 23, name: "hr_admin" },
   { id: 24, name: "pickem" },
-  { id: 25, name: "shipping_app" }
+  { id: 25, name: "shipping_app" },
+  { id: 27, name: "hub" }
 ];
 const ROLE_BY_ID = new Map(ROLE_DEFINITIONS.map((role) => [role.id, role]));
 const ROLE_BY_NAME = new Map(ROLE_DEFINITIONS.map((role) => [role.name, role]));
@@ -313,6 +314,12 @@ const requireAdminAccess = requireRoleAccess(
   "Administrator access is required.",
   "Admin"
 );
+
+// Hub access is independent of individual application permissions.
+app.get('/api/hub/access', requireRoleAccess(['admin','hub'], 'Hub access is required.', 'Hub'), (req,res)=>{
+  res.set('Cache-Control','no-store');
+  res.json({allowed:true,email:req.authUser.email});
+});
 
 const requireMonitorReportAccess = requireRoleAccess(['admin','operating_monitor'],'Read-only report access required.','Monitor reports');
 app.get('/api/monitor-reports/optisigns',requireMonitorReportAccess,async(req,res)=>{
