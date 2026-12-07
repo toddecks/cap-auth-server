@@ -3941,6 +3941,9 @@ app.get("/api/hr/admin/users", requireHrAdminAccess, async (req, res) => {
         return {
           id: user.id,
           email: user.email || "",
+          first_name: profile.first_name,
+          last_name: profile.last_name,
+          job_title: profile.job_title,
           name: [profile.first_name, profile.last_name].filter(Boolean).join(" ").trim() || String(user.user_metadata?.full_name || user.user_metadata?.name || "").trim(),
           created_at: user.created_at || null,
           last_sign_in_at: user.last_sign_in_at || null,
@@ -4211,6 +4214,7 @@ const updateUserProfileHandler = async (req, res) => {
 };
 
 app.patch("/api/users/:id/profile", requireAdminAccess, updateUserProfileHandler);
+app.patch("/api/hr/admin/users/:id/profile", requireHrAdminAccess, updateUserProfileHandler);
 app.post("/api/users/:id/profile", requireAdminAccess, updateUserProfileHandler);
 
 // Update user roles
