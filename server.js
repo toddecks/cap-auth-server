@@ -3934,12 +3934,14 @@ app.get("/api/hr/admin/users", requireHrAdminAccess, async (req, res) => {
     });
 
     const users = authUsers
-      .filter((user) => !search || String(user.email || "").toLowerCase().includes(search))
+      .filter((user) => !search || [user.email, profileFromAuthUser(user).first_name, profileFromAuthUser(user).last_name, user.user_metadata?.full_name, user.user_metadata?.name].filter(Boolean).join(" ").toLowerCase().includes(search))
       .map((user) => {
         const roles = rolesByUser.get(user.id) || [];
+        const profile = profileFromAuthUser(user);
         return {
           id: user.id,
           email: user.email || "",
+          name: [profile.first_name, profile.last_name].filter(Boolean).join(" ").trim() || String(user.user_metadata?.full_name || user.user_metadata?.name || "").trim(),
           created_at: user.created_at || null,
           last_sign_in_at: user.last_sign_in_at || null,
           email_confirmed_at: user.email_confirmed_at || null,
