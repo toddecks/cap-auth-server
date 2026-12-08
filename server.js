@@ -59,6 +59,7 @@ app.get("/api/deploy-status", (_req, res) => {
     biDataAccessMode: "report-viewer-v5",
     formWordingMode: "admin-wording-v1",
     formBuilderMode: "admin-builder-notify-v3",
+    tvDisplayMode: "paired-scheduled-player-v1",
     formNotificationsConfigured: Boolean(process.env.RESEND_API_KEY && process.env.PRO_FORMS_FROM_EMAIL),
     sadReviewMode: "prepared-snapshot-v1",
     maintenanceVoiceLogMode: "private-voice-text-log-edit-v4",
@@ -6682,6 +6683,7 @@ app.post("/api/fantasy-football-invite-test", async (req, res) => {
   }
 });
 
+require("./tv").register(app,{auth:supabase,chart:chartSupabase,roleRows:fetchUserRoleRows,roleNames:roleNamesFromRows,listUsers:listAllAuthUsers});
 require("./custom-forms").register(app,{auth:supabase,chart:chartSupabase,roleRows:fetchUserRoleRows,roleNames:roleNamesFromRows,listUsers:listAllAuthUsers,sendEmail:sendFantasyFootballEmail});
 require("./form-wording").register(app,{auth:supabase,chart:chartSupabase,roleRows:fetchUserRoleRows,roleNames:roleNamesFromRows});
 require("./forms-hub").register(app, {auth:supabase,chart:chartSupabase,roleRows:fetchUserRoleRows,roleNames:roleNamesFromRows,recipients:{fantasy:FANTASY_FOOTBALL_ADMIN_RECIPIENTS,shift:SHIFT_REPORT_RECIPIENTS,forklift:FORKLIFT_INSPECTION_RECIPIENTS,crane:CRANE_INSPECTION_RECIPIENTS,pro:PRO_FORMS_RECIPIENTS,expansion:EXPANSION_LEAD_RECIPIENTS,maintenance:SHIFT_MAINTENANCE_RECIPIENTS}});

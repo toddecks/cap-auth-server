@@ -1,0 +1,11 @@
+create table public.csp_tv_screens(id uuid primary key,name text not null,editor_ids uuid[] not null default '{}',revision integer not null default 1,created_by uuid not null,updated_by uuid not null,updated_at timestamptz not null default now());
+create table public.csp_tv_assets(id uuid primary key,screen_id uuid not null references public.csp_tv_screens(id),path text not null unique,name text not null,mime text not null,bytes integer not null,created_by uuid not null,created_at timestamptz not null default now());
+create table public.csp_tv_items(id uuid primary key,screen_id uuid not null references public.csp_tv_screens(id),kind text not null check(kind in('image','welcome')),title text not null,content jsonb not null,schedule jsonb not null,duration_seconds integer not null check(duration_seconds between 5 and 300),position integer not null default 0,enabled boolean not null default true,archived_at timestamptz,revision integer not null default 1,updated_by uuid not null,updated_at timestamptz not null default now());
+create index csp_tv_items_screen on public.csp_tv_items(screen_id,position);
+create index csp_tv_assets_screen on public.csp_tv_assets(screen_id);
+create table public.csp_tv_devices(id uuid primary key,pair_code text not null unique,secret_hash text not null unique,screen_id uuid references public.csp_tv_screens(id),expires_at timestamptz not null,paired_at timestamptz,revoked boolean not null default false,last_seen_at timestamptz,created_at timestamptz not null default now());
+create index csp_tv_devices_screen on public.csp_tv_devices(screen_id);
+alter table public.csp_tv_screens enable row level security;alter table public.csp_tv_assets enable row level security;alter table public.csp_tv_items enable row level security;alter table public.csp_tv_devices enable row level security;
+revoke all on public.csp_tv_screens,public.csp_tv_assets,public.csp_tv_items,public.csp_tv_devices from public,anon,authenticated;
+grant select,insert,update on public.csp_tv_screens,public.csp_tv_assets,public.csp_tv_items,public.csp_tv_devices to service_role;
+insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types) values('csp-tv-media','csp-tv-media',false,5242880,array['image/png','image/jpeg','image/webp']) on conflict(id)do nothing;
