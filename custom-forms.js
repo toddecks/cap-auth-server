@@ -18,7 +18,7 @@ function schema(value){
    if(typeof b.label!=='string'||!b.label.trim()||b.label.length>500||typeof b.help!=='string'||b.help.length>2000)throw Error('Add a label to each field.');
    out.label=b.label;out.help=b.help;out.required=b.required===true;
    if(['select','radio'].includes(b.type)){
-    if(!Array.isArray(b.options)||b.options.length<1||b.options.length>50||b.options.some(v=>typeof v!=='string'||!v.trim()||v.length>200)||new Set(b.options).size!==b.options.length)throw Error('Add 1–50 unique choices.');out.options=b.options;
+    if(!Array.isArray(b.options)||b.options.length<1||b.options.length>50||b.options.some(v=>typeof v!=='string'||!v.trim()||v.length>200)||new Set(b.options.map(v=>v.trim())).size!==b.options.length)throw Error('Add 1–50 unique choices.');out.options=b.options.map(v=>v.trim());
    }
   }return out;
  });return {title:value.title.trim(),description:value.description,blocks};
