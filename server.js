@@ -60,6 +60,7 @@ app.get("/api/deploy-status", (_req, res) => {
     formWordingMode: "admin-wording-v1",
     formBuilderMode: "admin-builder-notify-v3",
     tvDisplayMode: "paired-scheduled-player-v1",
+    releaseAutoResponseMode: "verification-wording-v1",
     formNotificationsConfigured: Boolean(process.env.RESEND_API_KEY && process.env.PRO_FORMS_FROM_EMAIL),
     sadReviewMode: "prepared-snapshot-v1",
     maintenanceVoiceLogMode: "private-voice-text-log-edit-v4",

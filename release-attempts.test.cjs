@@ -72,7 +72,7 @@ test('PS outage mode acknowledges newest release without catalog lookup or inval
  assert.equal((await run()).state,'manual');assert.equal(f.sent.at(-1).body,ACCEPTED);assert.match(f.sent.at(-1).kind,/^manual-/);
  await run();assert.equal(f.sent.length,2,'restart does not duplicate acknowledgement');
  f.add('969738');assert.equal((await run()).state,'manual');assert.equal(f.sent.at(-1).body,ACCEPTED);
- assert.equal(f.sent.filter(m=>INVALID.includes(m.body)).length,1,'no additional invalid responses while paused');
+ assert.equal(f.sent.filter(m=>m.kind.startsWith('invalid-')).length,1,'no additional invalid responses while paused');
 });
 
 test('multi-release input uses the first provided reference, preserving its order',async()=>{
@@ -117,3 +117,5 @@ test('two releases queued together stop processing after the first verifying mes
  const f=fixture();f.add('968751');f.add('11111');await f.run();await f.run();
  assert.deepEqual(f.sent.map(m=>m.body),[ACCEPTED]);
 });
+
+test('unmatched release replies use verification wording while validation remains invalid',async()=>{const f=fixture();f.add('1338438.');let calls=0;const result=await f.run(async()=>{calls++;return 'invalid'});assert.equal(calls,1);assert.equal(result.state,'invalid');assert.equal(f.sent[0].body,'Thank you! We’re verifying your release number and will send instructions shortly.');assert.match(f.sent[0].kind,/^invalid-/);});

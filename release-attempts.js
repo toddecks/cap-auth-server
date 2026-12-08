@@ -4,12 +4,8 @@ const {parseDetails}=require('./sms-checkin-details');
 const flow=require('./driver-visit-flow');
 const {doorMatches}=require('./release-doors');
 const ENABLED_AT=Date.parse('2026-10-12T18:38:00Z');
-const INVALID=[
- 'The release number provided is not valid. Please verify the number and try again.',
- 'The release number provided is still not valid. Please contact your dispatch to confirm the correct release number before trying again.',
- 'Please call 419-269-9706 for assistance.'
-];
 const ACCEPTED='Thank you! We’re verifying your release number and will send instructions shortly.';
+const INVALID=[ACCEPTED,ACCEPTED,ACCEPTED];
 const AMBIGUOUS='More than one appointment matches that number. Please send the complete release number, including any suffix, for verification.';
 function releaseFromMessage(body){
  const value=flow.stripVisitWords(body).trim();
