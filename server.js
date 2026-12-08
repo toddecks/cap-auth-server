@@ -58,7 +58,7 @@ app.get("/api/deploy-status", (_req, res) => {
   res.json({
     biDataAccessMode: "report-viewer-v5",
     formWordingMode: "admin-wording-v1",
-    formBuilderMode: "admin-builder-v1",
+    formBuilderMode: "admin-builder-link-v2",
     sadReviewMode: "prepared-snapshot-v1",
     maintenanceVoiceLogMode: "private-voice-text-log-edit-v4",
     maintenanceVoiceLogConfigured: Boolean(getOpenAIClient()),
