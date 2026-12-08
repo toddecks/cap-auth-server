@@ -59,6 +59,7 @@ app.get("/api/deploy-status", (_req, res) => {
     biDataAccessMode: "report-viewer-v5",
     formWordingMode: "admin-wording-v1",
     formBuilderMode: "admin-builder-notify-v3",
+    formNotificationsConfigured: Boolean(process.env.RESEND_API_KEY && process.env.PRO_FORMS_FROM_EMAIL),
     sadReviewMode: "prepared-snapshot-v1",
     maintenanceVoiceLogMode: "private-voice-text-log-edit-v4",
     maintenanceVoiceLogConfigured: Boolean(getOpenAIClient()),
