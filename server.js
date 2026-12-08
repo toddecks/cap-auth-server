@@ -58,7 +58,7 @@ app.get("/api/deploy-status", (_req, res) => {
   res.json({
     biDataAccessMode: "report-viewer-v5",
     sadReviewMode: "prepared-snapshot-v1",
-    maintenanceVoiceLogMode: "private-voice-log-photos-v2",
+    maintenanceVoiceLogMode: "private-voice-text-log-photos-v3",
     maintenanceVoiceLogConfigured: Boolean(getOpenAIClient()),
     operatingMonitorMode: "aggregate-viewer-v1",
     monitorProvisioning: monitorProvisioningStatus,

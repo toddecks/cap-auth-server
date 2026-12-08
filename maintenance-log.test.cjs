@@ -14,3 +14,27 @@ test('photo planning enforces owner, draft state, MIME and three-photo limit',as
  const app=express();app.use(express.json());let owner=true,status='awaiting_audio',saved;const db={rpc:async()=>({data:[]}),from:()=>({select(){return this},eq(){return this},maybeSingle:async()=>({data:owner?{id:'row',status}:null}),update(v){saved=v;return this},then(resolve){resolve({data:[]})}}),storage:{from:bucket=>{assert.equal(bucket,'csp-maintenance-photos');return{createSignedUploadUrl:async path=>({data:{signedUrl:'https://example.invalid/'+path}})}}}};
  const allow=(req,res,next)=>{req.authUser={id:'owner'};req.authRoles=['maintenance'];next();};register(app,{db,getOpenAIClient:()=>null,requireRead:allow,requireWrite:allow});const server=app.listen(0);await new Promise(r=>server.once('listening',r));const url='http://127.0.0.1:'+server.address().port+'/api/maintenance-log/row/photos';const post=types=>fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mime_types:types})});try{assert.equal((await post(['text/html'])).status,400);assert.equal((await post(Array(4).fill('image/jpeg'))).status,400);owner=false;assert.equal((await post(['image/jpeg'])).status,404);owner=true;status='complete';assert.equal((await post(['image/jpeg'])).status,409);status='awaiting_audio';const r=await post(['image/jpeg']);assert.equal(r.status,200);assert.equal((await r.json()).uploads.length,1);assert.equal(saved.photos[0].path,'row/photo-0.jpg');}finally{server.close();}
 });
+
+test('typed issues require nonblank text without audio and enforce the length limit',()=>{
+ assert.equal(validate({...valid(),mime_type:null,notes:'  Stacker stopped  '}).notes,'Stacker stopped');
+ assert.throws(()=>validate({...valid(),mime_type:null,notes:'  '}));
+ assert.throws(()=>validate({...valid(),notes:'x'.repeat(10001)}));
+ assert.throws(()=>validate({...valid(),notes:{text:'invalid'}}));
+});
+test('typed-only issues skip transcription and mixed logs summarize both original sources',async()=>{
+ for(const transcript of [null,'Voice reports intermittent sensor fault']){
+  const db=fakeDb();db.storage.from=()=>{throw Error('Typed issue must not download audio')};let source;
+  const client={responses:{create:async input=>{source=input.input[1].content;return{status:'completed',output_text:JSON.stringify(summary)}}}};
+  await createWorker({db,getOpenAIClient:()=>client}).process({...row,audio_path:null,transcript,notes:'Technician checked the sensor wiring.'});
+  assert.match(source,/Technician checked the sensor wiring/);if(transcript)assert.match(source,/Voice reports intermittent sensor fault/);assert.equal(db.updates.at(-1).status,'complete');
+ }
+});
+test('text drafts submit without audio, reject empty submissions, and require ownership',async()=>{
+ const app=express();app.use(express.json());let draft,owner=true,status='awaiting_audio',saved;let audioCalls=0;
+ const db={rpc:async()=>({data:[]}),from:table=>({select(){return this},eq(){return this},insert(v){draft=v;return Promise.resolve({data:[]})},update(v){saved=v;return this},maybeSingle:async()=>({data:owner?{id:draft.id,status,audio_path:null,notes:draft.notes,photos:[]}:null}),then(resolve){resolve({data:[]})}}),storage:{from(){audioCalls++;throw Error('Text does not use audio storage')}}};
+ const allow=(req,res,next)=>{req.authUser={id:'owner',email:'tech@example.com'};req.authRoles=['maintenance'];next()};register(app,{db,getOpenAIClient:()=>null,requireRead:allow,requireWrite:allow});const server=app.listen(0);await new Promise(r=>server.once('listening',r));const base='http://127.0.0.1:'+server.address().port+'/api/maintenance-log';const post=(path,value)=>fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)});
+ try{const created=await post('/drafts',{...valid(),mime_type:null,notes:'Shear stopped'});assert.equal(created.status,201);assert.equal((await created.json()).uploadUrl,null);assert.equal(draft.audio_path,null);
+ assert.equal((await post('/'+draft.id+'/submit',{notes:' '})).status,400);owner=false;assert.equal((await post('/'+draft.id+'/submit',{notes:'New details'})).status,404);owner=true;
+ assert.equal((await post('/'+draft.id+'/submit',{notes:'Updated typed issue'})).status,202);assert.equal(saved.notes,'Updated typed issue');assert.equal(saved.status,'queued');assert.equal(audioCalls,0);
+ }finally{server.close()}
+});
