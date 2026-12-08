@@ -57,6 +57,7 @@ app.get("/", (req, res) => {
 app.get("/api/deploy-status", (_req, res) => {
   res.json({
     biDataAccessMode: "report-viewer-v5",
+    formWordingMode: "admin-wording-v1",
     sadReviewMode: "prepared-snapshot-v1",
     maintenanceVoiceLogMode: "private-voice-text-log-edit-v4",
     maintenanceVoiceLogConfigured: Boolean(getOpenAIClient()),
@@ -6679,6 +6680,7 @@ app.post("/api/fantasy-football-invite-test", async (req, res) => {
   }
 });
 
+require("./form-wording").register(app,{auth:supabase,chart:chartSupabase,roleRows:fetchUserRoleRows,roleNames:roleNamesFromRows});
 require("./forms-hub").register(app, {auth:supabase,chart:chartSupabase,roleRows:fetchUserRoleRows,roleNames:roleNamesFromRows,recipients:{fantasy:FANTASY_FOOTBALL_ADMIN_RECIPIENTS,shift:SHIFT_REPORT_RECIPIENTS,forklift:FORKLIFT_INSPECTION_RECIPIENTS,crane:CRANE_INSPECTION_RECIPIENTS,pro:PRO_FORMS_RECIPIENTS,expansion:EXPANSION_LEAD_RECIPIENTS,maintenance:SHIFT_MAINTENANCE_RECIPIENTS}});
 
 require("./guest").register(app, {db:chartSupabase, sendEmail:sendFantasyFootballEmail, escapeHtml, recipients:["todd@coilsteelprocessing.com"], resolveRecipients:require("./guest-recipients").createGuestRecipientResolver(listAllAuthUsers)});
