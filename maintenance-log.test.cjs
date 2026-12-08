@@ -38,3 +38,19 @@ test('text drafts submit without audio, reject empty submissions, and require ow
  assert.equal((await post('/'+draft.id+'/submit',{notes:'Updated typed issue'})).status,202);assert.equal(saved.notes,'Updated typed issue');assert.equal(saved.status,'queued');assert.equal(audioCalls,0);
  }finally{server.close()}
 });
+
+test('problem and repair edits are restricted to Justin, Sal, and administrators',async()=>{
+ const app=express();app.use(express.json());let conflict=false,called;const id='11111111-1111-4111-8111-111111111111';
+ const db={rpc:async(name,params)=>{if(name==='claim_csp_maintenance_log')return{data:[]};called=params;return{data:conflict?[]:[{id,summary:{problem:params.p_problem,repair:params.p_repair},summary_revision:1,summary_edited_at:new Date().toISOString(),summary_edited_by_name:'Editor'}]}}};
+ const guard=roles=>(req,res,next)=>{const role=req.headers['x-test-role'];if(!role)return res.status(401).end();if(!roles.includes(role))return res.status(403).end();req.authRoles=[role];req.authUser={id:'22222222-2222-4222-8222-222222222222',email:req.headers['x-test-email']};next()};
+ register(app,{db,getOpenAIClient:()=>null,requireRead:guard(['admin','maintenance','alarm_logs']),requireWrite:guard(['admin','maintenance'])});const server=app.listen(0);await new Promise(r=>server.once('listening',r));const base='http://127.0.0.1:'+server.address().port+'/api/maintenance-log';const patch=(email,role='maintenance',body={problem:' Updated problem ',repair:' Actual repair ',revision:0})=>fetch(base+'/'+id+'/summary',{method:'PATCH',headers:{'Content-Type':'application/json','x-test-email':email,...(role?{'x-test-role':role}:{})},body:JSON.stringify(body)});
+ try{
+  assert.equal((await patch('other@example.com')).status,403);assert.equal((await patch('justin@coilsteelprocessing.com','alarm_logs')).status,403);assert.equal((await patch('sal@coilsteelprocessing.com','')).status,401);
+  for(const email of ['justin@coilsteelprocessing.com','sal@coilsteelprocessing.com']){assert.equal((await patch(email)).status,200);assert.equal(called.p_problem,'Updated problem');assert.equal(called.p_repair,'Actual repair');assert.equal(called.p_editor,'22222222-2222-4222-8222-222222222222');}
+  assert.equal((await patch('admin@example.com','admin')).status,200);
+  assert.equal((await patch('justin@coilsteelprocessing.com','maintenance',{problem:' ',repair:'repair',revision:0})).status,400);
+  assert.equal((await patch('sal@coilsteelprocessing.com','maintenance',{problem:'problem',repair:'repair',revision:-1})).status,400);
+  conflict=true;assert.equal((await patch('justin@coilsteelprocessing.com')).status,409);
+  const config=await(await fetch(base+'/config',{headers:{'x-test-role':'maintenance','x-test-email':'sal@coilsteelprocessing.com'}})).json();assert.equal(config.canEdit,true);
+ }finally{server.close()}
+});

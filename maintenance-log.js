@@ -5,7 +5,7 @@ const PARTS=require('./sad-v2').GROUPS.filter(g=>g[0]!=='unmapped').map(g=>({id:
 const MACHINES=[{id:'prosperity-rbi',name:'RBI',location:'Prosperity Road',alarmMatching:true},{id:'enterprise-new-line',name:'New machine',location:'Enterprise Blvd.',alarmMatching:false}];
 const BUCKET='csp-maintenance-audio',MAX_BYTES=12*1024*1024;
 const TYPES={'audio/webm':'webm','audio/mp4':'mp4','audio/ogg':'ogg','audio/wav':'wav','audio/mpeg':'mp3','audio/x-m4a':'m4a','video/mp4':'mp4'};
-const fields='notes,audio_path,technician_id,technician_name,photo_count,id,machine_id,component_id,occurred_at,recording_started_at,created_at,created_by,author_name,status,transcript,summary,alarm_context,processed_at,error_message';
+const fields='summary_revision,summary_edited_at,summary_edited_by_name,notes,audio_path,technician_id,technician_name,photo_count,id,machine_id,component_id,occurred_at,recording_started_at,created_at,created_by,author_name,status,transcript,summary,alarm_context,processed_at,error_message';
 const checked=async q=>{const r=await q;if(r.error)throw r.error;return r.data;};
 function validateNotes(value){if(value===undefined||value===null)return '';if(typeof value!=='string'||value.length>10000)throw Error('Enter up to 10,000 characters of issue details.');return value.trim();}
 function validate(input){
@@ -49,10 +49,11 @@ function createWorker({db,getOpenAIClient}){
 function register(app,{db,authDb,getOpenAIClient,requireRead,requireWrite}){
  const worker=createWorker({db,getOpenAIClient}),attempts=new Map();
  const limited=(req,res)=>{const id=req.authUser.id,now=Date.now();for(const[k,v]of attempts)if(now-v.at>3600000)attempts.delete(k);const v=attempts.get(id)||{at:now,n:0};if(v.n>=30){res.status(429).json({error:'Please wait before creating more recordings.'});return false;}v.n++;attempts.set(id,v);return true;};
+ const canEdit=req=>req.authRoles.includes('admin')||(req.authRoles.includes('maintenance')&&['justin@coilsteelprocessing.com','sal@coilsteelprocessing.com'].includes(String(req.authUser.email||'').toLowerCase()));
  const canWrite=req=>req.authRoles.some(r=>['admin','maintenance'].includes(r));
  const fail=res=>res.status(503).json({error:'Maintenance log is temporarily unavailable.'});
- app.get('/api/maintenance-log/config',requireRead,(req,res)=>res.json({machines:MACHINES,components:PARTS,canWrite:canWrite(req),supportsText:true,maxBytes:MAX_BYTES,maxSeconds:300,timeZone:'America/New_York'}));
- app.get('/api/maintenance-log/recorder-access',requireWrite,(req,res)=>res.json({machines:MACHINES,components:PARTS,canWrite:true,supportsText:true,maxBytes:MAX_BYTES,maxSeconds:300,timeZone:'America/New_York'}));
+ app.get('/api/maintenance-log/config',requireRead,(req,res)=>res.json({machines:MACHINES,components:PARTS,canWrite:canWrite(req),canEdit:canEdit(req),supportsText:true,maxBytes:MAX_BYTES,maxSeconds:300,timeZone:'America/New_York'}));
+ app.get('/api/maintenance-log/recorder-access',requireWrite,(req,res)=>res.json({machines:MACHINES,components:PARTS,canWrite:true,canEdit:canEdit(req),supportsText:true,maxBytes:MAX_BYTES,maxSeconds:300,timeZone:'America/New_York'}));
  const personName=u=>String(u.user_metadata?.full_name||u.user_metadata?.first_name||u.email||'Maintenance').slice(0,160);
  async function technicians(req){const people=[{id:req.authUser.id,name:personName(req.authUser)}];if(authDb){const records=await checked(authDb.from('user_roles').select('user_id').eq('role_id',8));for(const r of records||[]){if(people.some(p=>p.id===r.user_id))continue;const result=await authDb.auth.admin.getUserById(r.user_id);if(!result.error&&result.data?.user&&!result.data.user.deleted_at)people.push({id:r.user_id,name:personName(result.data.user)});}}return people.sort((a,b)=>a.name.localeCompare(b.name));}
  app.get('/api/maintenance-log/technicians',requireWrite,async(req,res)=>{try{res.set('Cache-Control','private, no-store').json({technicians:await technicians(req),currentUserId:req.authUser.id});}catch{return fail(res);}});
@@ -73,6 +74,16 @@ function register(app,{db,authDb,getOpenAIClient,requireRead,requireWrite}){
  for(const photo of row.photos||[]){const meta=await checked(db.from('csp_maintenance_photo_metadata').select('size').eq('name',photo.path).maybeSingle());if(!meta||Number(meta.size)<12||Number(meta.size)>5242880)return res.status(400).json({error:'Upload all selected photos first (maximum 5 MB each).'});const image=await checked(db.storage.from(PHOTO_BUCKET).download(photo.path));const head=Buffer.from(await image.slice(0,16).arrayBuffer());const valid=photo.mime==='image/jpeg'?head[0]===255&&head[1]===216&&head[2]===255:photo.mime==='image/png'?head.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):head.toString('ascii',0,4)==='RIFF'&&head.toString('ascii',8,12)==='WEBP';if(!valid)return res.status(400).json({error:'One photo is not a supported image. Remove it and try again.'});}
  await checked(db.from('csp_maintenance_logs').update({status:'queued',notes}).eq('id',row.id).eq('status','awaiting_audio'));res.status(202).json({id:row.id,status:'queued'});void worker.tick();
  }catch{return fail(res);}});
+ app.patch('/api/maintenance-log/:id/summary',requireWrite,async(req,res)=>{
+  if(!canEdit(req))return res.status(403).json({error:'Only authorized maintenance editors can change problem and repair entries.'});
+  const {problem,repair,revision}=req.body||{};
+  if(typeof problem!=='string'||typeof repair!=='string'||!problem.trim()||!repair.trim()||problem.length>4000||repair.length>4000||!Number.isInteger(revision)||revision<0)return res.status(400).json({error:'Enter the problem and repair, up to 4,000 characters each.'});
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id))return res.status(400).json({error:'Choose a valid maintenance entry.'});
+  try{const rows=await checked(db.rpc('edit_csp_maintenance_summary',{p_id:req.params.id,p_problem:problem.trim(),p_repair:repair.trim(),p_revision:revision,p_editor:req.authUser.id,p_editor_name:personName(req.authUser)}));
+   if(!rows?.length)return res.status(409).json({error:'This entry changed or is still processing. Refresh the report before editing.'});
+   const row=rows[0];res.set('Cache-Control','private, no-store').json({id:row.id,summary:row.summary,summary_revision:row.summary_revision,summary_edited_at:row.summary_edited_at,summary_edited_by_name:row.summary_edited_by_name});
+  }catch{return fail(res);}
+ });
  app.get('/api/maintenance-log',requireRead,async(req,res)=>{try{const offset=Math.max(0,Math.min(100000,Number(req.query.offset)||0));let q=db.from('csp_maintenance_logs').select(fields).neq('status','awaiting_audio').order('occurred_at',{ascending:false}).order('id').range(offset,offset+24);
  if(req.query.machine)q=q.eq('machine_id',String(req.query.machine));if(req.query.component)q=q.eq('component_id',String(req.query.component));
  const search=String(req.query.q||'').trim().slice(0,100).replace(/[\\%_]/g,'\\$&');if(search)q=q.ilike('search_text','%'+search+'%');

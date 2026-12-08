@@ -58,7 +58,7 @@ app.get("/api/deploy-status", (_req, res) => {
   res.json({
     biDataAccessMode: "report-viewer-v5",
     sadReviewMode: "prepared-snapshot-v1",
-    maintenanceVoiceLogMode: "private-voice-text-log-photos-v3",
+    maintenanceVoiceLogMode: "private-voice-text-log-edit-v4",
     maintenanceVoiceLogConfigured: Boolean(getOpenAIClient()),
     operatingMonitorMode: "aggregate-viewer-v1",
     monitorProvisioning: monitorProvisioningStatus,
@@ -354,7 +354,7 @@ const requireShiftReportAccess = requireRoleAccess(
   "Shift report dashboard"
 );
 
-require("./sad-v2").register(app, {db:chartSupabase, getOpenAIClient, requireAccess:requireRoleAccess(["admin","alarm_logs"],"Alarm review access is required.","SAD v2")});
+require("./sad-v2").register(app, {db:chartSupabase, getOpenAIClient, requireAccess:requireRoleAccess(["admin","alarm_logs","maintenance"],"Maintenance or alarm review access is required.","SAD v2")});
 require('./maintenance-log').register(app,{db:chartSupabase,authDb:supabase,getOpenAIClient,requireRead:requireRoleAccess(['admin','maintenance','alarm_logs'],'Maintenance or Alarm Logs access is required.','Maintenance log'),requireWrite:requireRoleAccess(['admin','maintenance'],'Maintenance access is required to record voice logs.','Maintenance recording')});
 
 app.get('/api/bi-records',
