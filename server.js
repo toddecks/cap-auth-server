@@ -59,6 +59,7 @@ app.get("/api/deploy-status", (_req, res) => {
     biDataAccessMode: "report-viewer-v5",
     formWordingMode: "admin-wording-v1",
     formBuilderMode: "admin-builder-notify-v3",
+    formCreationDateMode: "recorded-created-at-v1",
     tvDisplayMode: "paired-scheduled-player-v1",
     releaseAutoResponseMode: "verification-wording-v1",
     smsReactionMode: "ignore-reaction-notices-v1",
