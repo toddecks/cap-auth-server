@@ -61,6 +61,7 @@ app.get("/api/deploy-status", (_req, res) => {
     formBuilderMode: "admin-builder-notify-v3",
     tvDisplayMode: "paired-scheduled-player-v1",
     releaseAutoResponseMode: "verification-wording-v1",
+    smsReactionMode: "ignore-reaction-notices-v1",
     formNotificationsConfigured: Boolean(process.env.RESEND_API_KEY && process.env.PRO_FORMS_FROM_EMAIL),
     sadReviewMode: "prepared-snapshot-v1",
     maintenanceVoiceLogMode: "private-voice-text-log-edit-v4",
@@ -1588,6 +1589,7 @@ const storeInboundMmsImages = async ({ requestBody, conversation, messageSid, ph
 app.post(
   "/api/twilio/inbound-sms",
   requireValidTwilioWebhook,
+  require('./sms-reactions').ignoreWebhook,
   async (req, res) => {
     res.set("Cache-Control", "no-store");
     res.type("text/xml");

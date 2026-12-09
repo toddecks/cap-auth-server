@@ -72,7 +72,7 @@ function createWorker({isReturningDriver=require('./returning-driver').held,getO
       result(db.from('driver_messages').select('id,client_message_id,sender_user_id,direction,sent_at,delivery_status,provider_message_id,body,attachment_path').eq('conversation_id',id))
     ]);
     if(await isReturningDriver(db,c,checked))return;
-    const messages=allMessages.filter(m=>!c.session_started_at||Date.parse(m.sent_at)>=session.start(c));
+    const messages=allMessages.filter(m=>!require('./sms-reactions').incoming(m)&&(!c.session_started_at||Date.parse(m.sent_at)>=session.start(c)));
     if(session.currentCheckin(c,checked)) {
       if(!['pickup','both'].includes(c.visit_type))return;
       // Only new staff check-ins receive this automation; no retroactive messages.
@@ -184,7 +184,7 @@ function createWorker({isReturningDriver=require('./returning-driver').held,getO
   async function respondAfterHours(id){
     const c=await result(db.from('driver_conversations').select('*').eq('id',id).maybeSingle());
     if(!c||c.status!=='open'||c.session_ended_at)return false;
-    const messages=await result(db.from('driver_messages').select('client_message_id,sender_user_id,delivery_status,direction,sent_at,body').eq('conversation_id',id));
+    const messages=(await result(db.from('driver_messages').select('client_message_id,sender_user_id,delivery_status,direction,sent_at,body').eq('conversation_id',id))).filter(m=>!require('./sms-reactions').incoming(m));
     const {data:checked,error:checkError}=await db.from('shipping_staff_checkins').select('checked_in_at').eq('conversation_id',id).maybeSingle();
     if(checkError)throw checkError;
     if(session.currentCheckin(c,checked)||require('./verification-hold').held(c,messages,checked)||require('./manual-reply-pause').staffPaused(c,messages))return true;

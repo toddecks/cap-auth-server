@@ -22,6 +22,7 @@ function translatedCommands(text){
  return value;
 }
 function visitType(text){
+ if(require('./sms-reactions').isReaction(text))return null;
  const value=translatedCommands(text);
  if(/^[\s"'«»“”‘’¡¿]*both\b/i.test(value))return 'both';
  const pickup=new RegExp(String.raw`\b(?:${PICKUP_WORDS})\b`,'i').test(value);
@@ -30,6 +31,7 @@ function visitType(text){
  return pickup?'pickup':null;
 }
 function stripVisitWords(text){
+ if(require('./sms-reactions').isReaction(text))return '';
  return translatedCommands(text).replace(new RegExp(String.raw`\b(?:${PICKUP_WORDS}|${DROPOFF_WORDS})\s*(?:and|&|\+|then|y|et|и|і|й)\s*(?:${PICKUP_WORDS}|${DROPOFF_WORDS})\b`,'gi'),'').replace(new RegExp(String.raw`\b(?:${PICKUP_WORDS}|${DROPOFF_WORDS}|both)\b`,'gi'),'').replace(/^\s*(?:and|&)\s*$/i,'');
 }
 function dropoffReply(at=new Date(),text=''){

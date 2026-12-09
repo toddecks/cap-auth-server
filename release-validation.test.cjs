@@ -454,3 +454,15 @@ test('one-minute reminder waits until queued check-in instructions have a provid
  f.advance(60000);await f.worker.tick();assert.equal(f.sends.length,0);
  f.tables.driver_messages[0].provider_message_id='SM-accepted';await f.worker.tick();assert.equal(f.sends.length,1);
 });
+
+test('stored driver reaction cannot trigger drop-off directions or alter visit state',async()=>{
+ const f=fixture('app'),c=f.tables.driver_conversations[0];c.visit_type='dropoff';c.release_number='Drop-off';
+ f.options.attachAppMap=async()=>{};
+ f.tables.driver_messages.push({id:'reaction',direction:'driver_to_shipping',body:'Liked “Please pull around back and stay to the RIGHT. Once stopped in the drop-off line, unchain your load and open the trailer for unloading.”',sent_at:c.created_at});
+ const before=JSON.stringify(c);await createWorker(f.options).tick();assert.equal(f.sends.length,0);assert.equal(f.tables.driver_messages.length,1);assert.equal(JSON.stringify(c),before);
+});
+test('stored reaction alone does not cause an after-hours auto-response',async()=>{
+ const f=fixture();f.advance(10*3600000);const c=f.tables.driver_conversations[0];
+ f.tables.driver_messages.push({id:'reaction',direction:'driver_to_shipping',body:'Liked “Pick up 1338438”',sent_at:new Date(f.options.now()).toISOString()});
+ assert.equal(await f.worker.respondAfterHours(c.id),false);assert.equal(f.sends.length,0);
+});
