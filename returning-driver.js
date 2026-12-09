@@ -6,7 +6,9 @@ async function returning(db,c){
  if(error)throw error;return Boolean(data?.length);
 }
 async function held(db,c,checked){
- if(c.channel!=='sms'||session.currentCheckin(c,checked))return false;
+ // Prior visits silence only pickup intake. Drop-offs must still ask material
+ // and send the corresponding directions, including for returning drivers.
+ if(c.channel!=='sms'||c.visit_type!=='pickup'||session.currentCheckin(c,checked))return false;
  return returning(db,c);
 }
 async function holdIncoming(db,id){

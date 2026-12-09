@@ -29,8 +29,8 @@ test('repeated identical valid release sends only one verifying response',async(
  const run=()=>processAttempts({c:{id:'visit'},messages,pickupAt:ENABLED_AT,lookup:async()=> 'matched',send:async(_,kind,body)=>sent.push(body)});
  await run();await run();assert.deepEqual(sent,[ACCEPTED]);assert.equal(ACCEPTED,'Thank you! We’re verifying your release number and will send instructions shortly.');
 });
-test('returning driver is held until official current check-in',async()=>{
- const c={id:'return',channel:'sms',sms_phone_e164:'+15555550100',created_at:'2026-11-20T12:00:00Z'};
+test('returning pickup driver is held until official current check-in',async()=>{
+ const c={id:'return',channel:'sms',visit_type:'pickup',sms_phone_e164:'+15555550100',created_at:'2026-11-20T12:00:00Z'};
  const db={from(){const q={select(){return q},eq(){return q},not(){return q},lt(){return q},limit:async()=>({data:[{id:1}]})};return q}};
  const {held}=require('./returning-driver');assert.equal(await held(db,c,null),true);assert.equal(await held(db,c,{checked_in_at:'2026-11-20T12:01:00Z'}),false);
 });
