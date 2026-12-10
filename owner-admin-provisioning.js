@@ -12,7 +12,7 @@ async function provision({auth,listUsers,definitions,ensureRoles}){
  const current=await auth.from('user_roles').select('role_id').eq('user_id',user.id);
  if(current.error)throw Error('OWNER_ROLE_READ_FAILED');
  if((current.data||[]).some(r=>Number(r.role_id)===26))throw Error('OWNER_MONITOR_ACCOUNT_REVIEW_REQUIRED');
- const ids=[...new Set(definitions.filter(r=>r.name!=='operating_monitor').map(r=>r.id))];
+ const ids=[...new Set(definitions.filter(r=>!['operating_monitor','maintenance_sad_only'].includes(r.name)).map(r=>r.id))];
  if(!ids.includes(1)||!ids.includes(115))throw Error('OWNER_ROLE_CATALOG_INCOMPLETE');
  const assigned=await auth.from('user_roles').upsert(ids.map(role_id=>({user_id:user.id,role_id})),{onConflict:'user_id,role_id'});
  if(assigned.error)throw Error('OWNER_ROLE_ASSIGNMENT_FAILED');

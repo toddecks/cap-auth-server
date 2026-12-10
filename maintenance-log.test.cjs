@@ -54,3 +54,19 @@ test('problem and repair edits are restricted to Justin, Sal, and administrators
   const config=await(await fetch(base+'/config',{headers:{'x-test-role':'maintenance','x-test-email':'sal@coilsteelprocessing.com'}})).json();assert.equal(config.canEdit,true);
  }finally{server.close()}
 });
+
+test('SAD-only maintenance admins can edit through SAD API but never through standalone log, even with global admin or forged context',async()=>{
+ const app=express();app.use(express.json());let edits=0;const id='11111111-1111-4111-8111-111111111111';
+ const db={rpc:async(name,args)=>{if(name==='edit_csp_maintenance_summary'){edits++;return{data:[{id,summary:{problem:args.p_problem,repair:args.p_repair},summary_revision:1}]}}return{data:[]}}};
+ const allow=(req,res,next)=>{const roles=String(req.headers['x-test-roles']||'').split(',');if(!roles[0])return res.status(401).end();req.authRoles=roles;req.authUser={id:'staff',email:'justin@coilsteelprocessing.com'};next();};
+ register(app,{db,getOpenAIClient:()=>null,requireRead:allow,requireWrite:allow});const server=app.listen(0);await new Promise(r=>server.once('listening',r));const base='http://127.0.0.1:'+server.address().port;
+ const call=(path,roles,method='GET')=>fetch(base+path,{method,headers:{'x-test-roles':roles,'Content-Type':'application/json','Referer':'https://bi.coilsteelprocessing.com/sad-v2/','X-Maintenance-Scope':'sad-v2'},...(method==='PATCH'?{body:JSON.stringify({problem:'Confirmed fault',repair:'Replaced sensor',revision:0,maintenanceScope:'sad-v2'})}:{})});
+ try{
+  const roles='maintenance_admin,maintenance_sad_only';const normal=await(await call('/api/maintenance-log/config',roles)).json();const sad=await(await call('/api/sad-v2/maintenance-log/config',roles)).json();assert.equal(normal.canEdit,false);assert.equal(sad.canEdit,true);assert.equal(sad.canWrite,false);
+  assert.equal((await call('/api/maintenance-log/'+id+'/summary',roles,'PATCH')).status,403);assert.equal(edits,0);
+  assert.equal((await call('/api/maintenance-log/'+id+'/summary','admin,maintenance_sad_only','PATCH')).status,403);assert.equal(edits,0);
+  assert.equal((await call('/api/sad-v2/maintenance-log/'+id+'/summary',roles,'PATCH')).status,200);assert.equal(edits,1);
+  assert.equal((await call('/api/sad-v2/maintenance-log/'+id+'/summary','maintenance_view,maintenance_sad','PATCH')).status,403);assert.equal(edits,1);
+  assert.equal((await(await call('/api/maintenance-log/config','admin')).json()).canEdit,true);
+ }finally{server.close();}
+});

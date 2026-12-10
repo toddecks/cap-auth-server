@@ -34,6 +34,7 @@ function getOptionalEnv(name) {
 
 const monitorProvisioningStatus = {state:"pending"};
 const ownerAdminProvisioningStatus = {state:"pending"};
+const maintenanceAdminProvisioningStatus = {state:"pending"};
 let monitorCredentialSecret=null;
 const app = express();
 app.use(cors({
@@ -67,6 +68,8 @@ app.get("/api/deploy-status", (_req, res) => {
     returningDriverMode: "pickup-only-manual-intake-v1",
     appPermissionMode: "scoped-view-admin-v2",
     ownerAdminProvisioning: ownerAdminProvisioningStatus,
+    maintenanceAdminProvisioning: maintenanceAdminProvisioningStatus,
+    maintenanceEditScopeMode: "sad-v2-only-v1",
     formNotificationsConfigured: Boolean(process.env.RESEND_API_KEY && process.env.PRO_FORMS_FROM_EMAIL),
     sadReviewMode: "prepared-snapshot-v1",
     maintenanceVoiceLogMode: "private-voice-text-log-edit-v4",
@@ -7536,4 +7539,9 @@ setImmediate(async()=>{
 setImmediate(async()=>{
  try{Object.assign(ownerAdminProvisioningStatus,await require('./owner-admin-provisioning').provision({auth:supabase,listUsers:listAllAuthUsers,definitions:ROLE_DEFINITIONS,ensureRoles:ensureKnownRoles}));}
  catch(error){Object.assign(ownerAdminProvisioningStatus,{state:'needs-attention',reason:/^OWNER_[A-Z_]+$/.test(error.message)?error.message:'OWNER_PROVISIONING_FAILED'});}
+});
+
+setImmediate(async()=>{
+ try{Object.assign(maintenanceAdminProvisioningStatus,await require('./maintenance-admin-provisioning').provision({auth:supabase,listUsers:listAllAuthUsers,ensureRoles:ensureKnownRoles}));}
+ catch(error){Object.assign(maintenanceAdminProvisioningStatus,{state:'needs-attention',reason:/^MAINTENANCE_[A-Z_]+$/.test(error.message)?error.message:'MAINTENANCE_PROVISIONING_FAILED'});}
 });

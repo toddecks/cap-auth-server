@@ -2,7 +2,7 @@
 const {makeContext,generate,fingerprint,MODEL,VERSION}=require('./sad-diagnosis');
 function registerAI(app,{db,requireAccess,snapshot,library,analyze,getOpenAIClient}){
  let active=0;const limits=new Map(),jobs=new Map();
- const full=req=>req.authRoles.some(r=>['admin','production'].includes(r));
+ const full=req=>req.authRoles.some(r=>['admin','production','maintenance_admin'].includes(r));
  const checked=async q=>{const {data,error}=await q;if(error)throw error;return data;};
  const validDays=v=>[1,7,30].includes(Number(v));
  const publicRun=row=>row&&({id:row.id,equipmentId:row.equipment_id,days:row.window_days,createdAt:row.created_at,reviewEnd:row.review_end,latestAlarm:row.latest_alarm,model:row.model,result:row.result,sources:row.context.sources,limitations:row.context.limitations,libraryCoverage:row.context.libraryCoverage});
