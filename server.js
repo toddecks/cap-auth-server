@@ -67,6 +67,7 @@ app.get("/api/deploy-status", (_req, res) => {
     smsReactionMode: "ignore-reaction-notices-v1",
     returningDriverMode: "pickup-only-manual-intake-v1",
     appPermissionMode: "scoped-view-admin-v2",
+    nflAppAccessMode: "explicit-only-v1",
     ownerAdminProvisioning: ownerAdminProvisioningStatus,
     maintenanceAdminProvisioning: maintenanceAdminProvisioningStatus,
     maintenanceEditScopeMode: "sad-v2-only-v1",
