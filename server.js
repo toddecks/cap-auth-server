@@ -33,6 +33,7 @@ function getOptionalEnv(name) {
 }
 
 const monitorProvisioningStatus = {state:"pending"};
+const ownerAdminProvisioningStatus = {state:"pending"};
 let monitorCredentialSecret=null;
 const app = express();
 app.use(cors({
@@ -65,6 +66,7 @@ app.get("/api/deploy-status", (_req, res) => {
     smsReactionMode: "ignore-reaction-notices-v1",
     returningDriverMode: "pickup-only-manual-intake-v1",
     appPermissionMode: "scoped-view-admin-v2",
+    ownerAdminProvisioning: ownerAdminProvisioningStatus,
     formNotificationsConfigured: Boolean(process.env.RESEND_API_KEY && process.env.PRO_FORMS_FROM_EMAIL),
     sadReviewMode: "prepared-snapshot-v1",
     maintenanceVoiceLogMode: "private-voice-text-log-edit-v4",
@@ -7529,4 +7531,9 @@ setImmediate(async()=>{
 
   monitorProvisioningStatus.state=result.state;
  } catch(error) {monitorProvisioningStatus.state="setup-needs-attention";monitorProvisioningStatus.reason=/^[A-Z_]+$/.test(error.message)?error.message:"PROVISIONING_FAILED";}
+});
+
+setImmediate(async()=>{
+ try{Object.assign(ownerAdminProvisioningStatus,await require('./owner-admin-provisioning').provision({auth:supabase,listUsers:listAllAuthUsers,definitions:ROLE_DEFINITIONS,ensureRoles:ensureKnownRoles}));}
+ catch(error){Object.assign(ownerAdminProvisioningStatus,{state:'needs-attention',reason:/^OWNER_[A-Z_]+$/.test(error.message)?error.message:'OWNER_PROVISIONING_FAILED'});}
 });
