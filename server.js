@@ -69,6 +69,7 @@ app.get("/api/deploy-status", (_req, res) => {
     appPermissionMode: "scoped-view-admin-v2",
     nflAppAccessMode: "explicit-only-v1",
     sheartechLogMode: "issues-labor-hours-v1",
+    maintenanceProblemMode: "includes-sheartech-v1",
     ownerAdminProvisioning: ownerAdminProvisioningStatus,
     maintenanceAdminProvisioning: maintenanceAdminProvisioningStatus,
     maintenanceEditScopeMode: "sad-v2-only-v1",

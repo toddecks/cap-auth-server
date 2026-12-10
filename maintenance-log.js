@@ -1,7 +1,7 @@
 'use strict';
 const {randomUUID}=require('node:crypto');
 const {toFile}=require('openai/uploads');
-const PARTS=require('./sad-v2').GROUPS.filter(g=>g[0]!=='unmapped').map(g=>({id:g[0],name:g[1]}));
+const PARTS=require('./sad-v2').GROUPS.filter(g=>g[0]!=='unmapped').map(g=>({id:g[0],name:g[1]})).concat([{id:'sheartech',name:'Sheartech'}]);
 const MACHINES=[{id:'prosperity-rbi',name:'RBI',location:'Prosperity Road',alarmMatching:true},{id:'enterprise-new-line',name:'New machine',location:'Enterprise Blvd.',alarmMatching:false}];
 const BUCKET='csp-maintenance-audio',MAX_BYTES=12*1024*1024;
 const TYPES={'audio/webm':'webm','audio/mp4':'mp4','audio/ogg':'ogg','audio/wav':'wav','audio/mpeg':'mp3','audio/x-m4a':'m4a','video/mp4':'mp4'};
@@ -28,7 +28,7 @@ function createWorker({db,getOpenAIClient}){
  async function processRow(row){
   try{
    const machine=MACHINES.find(m=>m.id===row.machine_id);
-   const context=machine.alarmMatching?await checked(db.rpc('csp_maintenance_alarm_context',{p_component:row.component_id,p_at:row.occurred_at})): {available:false,reason:'Alarm feed not connected for this machine.'};
+   const context=machine.alarmMatching&&row.component_id!=='sheartech'?await checked(db.rpc('csp_maintenance_alarm_context',{p_component:row.component_id,p_at:row.occurred_at})): {available:false,reason:row.component_id==='sheartech'?'Alarm matching is not configured for Sheartech.':'Alarm feed not connected for this machine.'};
    await checked(db.from('csp_maintenance_logs').update({alarm_context:context}).eq('id',row.id));
    const client=getOpenAIClient();if(!client)throw Error('AI processing is not configured.');
    let transcript=row.transcript;
