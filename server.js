@@ -64,7 +64,7 @@ app.get("/api/deploy-status", (_req, res) => {
     releaseAutoResponseMode: "verification-wording-v1",
     smsReactionMode: "ignore-reaction-notices-v1",
     returningDriverMode: "pickup-only-manual-intake-v1",
-    appPermissionMode: "scoped-view-admin-v1",
+    appPermissionMode: "scoped-view-admin-v2",
     formNotificationsConfigured: Boolean(process.env.RESEND_API_KEY && process.env.PRO_FORMS_FROM_EMAIL),
     sadReviewMode: "prepared-snapshot-v1",
     maintenanceVoiceLogMode: "private-voice-text-log-edit-v4",
@@ -293,9 +293,10 @@ const requireRoleAccess = (requiredRoles, message, logLabel, allowedEmails = [])
     }
 
     const roleRows = await fetchUserRoleRows(user.id);
-    const roles = appPermissions.scopedRoles(roleNamesFromRows(roleRows),req.path);
     const email = String(user.email || "").trim().toLowerCase();
-    if (!requiredRoles.some((role) => roles.includes(role)) && !allowedEmails.includes(email)) {
+    const rawRoles = roleNamesFromRows(roleRows);
+    const roles = appPermissions.scopedRoles(appPermissions.legacyRoles(rawRoles,email),req.path);
+    if (!requiredRoles.some((role) => roles.includes(role)) && !(allowedEmails.includes(email)&&!rawRoles.includes("app_permissions_set"))) {
       return res.status(403).json({ error: message });
     }
 
@@ -330,10 +331,10 @@ const requireAdminAccess = requireRoleAccess(
 // Hub access is independent of individual application permissions.
 app.get('/api/hub/access', requireRoleAccess(['admin','hub','hub_admin'], 'Hub access is required.', 'Hub'), async (req,res)=>{
   res.set('Cache-Control','no-store');
-  res.json({allowed:true,email:req.authUser.email,apps:appPermissions.all(req.authRoles)});
+  res.json({allowed:true,email:req.authUser.email,apps:appPermissions.all(req.authRoles,req.authUser.email)});
 });
 
-app.get('/api/apps/access',async(req,res)=>{res.set('Cache-Control','private, no-store');try{const token=getBearerToken(req);if(!token)return res.status(401).json({error:'Please sign in.'});const {data,error}=await supabase.auth.getUser(token);if(error||!data?.user)return res.status(401).json({error:'Please sign in again.'});res.json({apps:appPermissions.all(roleNamesFromRows(await fetchUserRoleRows(data.user.id)))});}catch{return res.status(503).json({error:'Unable to verify app access.'});}});
+app.get('/api/apps/access',async(req,res)=>{res.set('Cache-Control','private, no-store');try{const token=getBearerToken(req);if(!token)return res.status(401).json({error:'Please sign in.'});const {data,error}=await supabase.auth.getUser(token);if(error||!data?.user)return res.status(401).json({error:'Please sign in again.'});res.json({apps:appPermissions.all(roleNamesFromRows(await fetchUserRoleRows(data.user.id)),data.user.email)});}catch{return res.status(503).json({error:'Unable to verify app access.'});}});
 const requireUserManagement = requireRoleAccess(['admin','hr_admin','users_admin'],'User Management administrator access is required.','User Management');
 const requireUserDirectory = requireRoleAccess(['admin','hr_admin','users_admin','users_view'],'User Management access is required.','User directory');
 const requireMonitorReportAccess = requireRoleAccess(['admin','operating_monitor'],'Read-only report access required.','Monitor reports');
@@ -369,7 +370,7 @@ const requireShiftReportAccess = requireRoleAccess(
   "Shift report dashboard"
 );
 
-require("./sad-v2").register(app, {db:chartSupabase, getOpenAIClient, requireAccess:requireRoleAccess(["admin","alarm_logs","maintenance","maintenance_admin","maintenance_sad"],"Maintenance or alarm review access is required.","SAD v2")});
+require("./sad-v2").register(app, {db:chartSupabase, getOpenAIClient, requireAccess:requireRoleAccess(["admin","alarm_logs","maintenance_admin","maintenance_sad"],"Maintenance or alarm review access is required.","SAD v2")});
 require('./maintenance-log').register(app,{db:chartSupabase,authDb:supabase,getOpenAIClient,requireRead:requireRoleAccess(['admin','maintenance','alarm_logs','maintenance_view','maintenance_admin','maintenance_edit','maintenance_sad'],'Maintenance or Alarm Logs access is required.','Maintenance log'),requireWrite:requireRoleAccess(['admin','maintenance','maintenance_admin'],'Maintenance access is required to record voice logs.','Maintenance recording')});
 
 app.get('/api/bi-records',
@@ -1086,8 +1087,8 @@ const resolveBiShippingRole = async (biUser) => {
   const email = String(biUser.email || "").trim().toLowerCase();
   const roleRows = await fetchUserRoleRows(biUser.id);
   const roles = roleNamesFromRows(roleRows).map(normalizeRoleName);
-  const allowlistedRole = SHIPPING_AUTH_MEMBERS.get(email) || null;
-  const approved = roles.includes("shipping_admin") || roles.includes("shipping_app") || roles.some((role) => SHIPPING_BI_ACCESS_ROLES.has(role)) || Boolean(allowlistedRole);
+  const allowlistedRole = roles.includes("app_permissions_set") ? null : SHIPPING_AUTH_MEMBERS.get(email) || null;
+  const approved = roles.includes("shipping_admin") || roles.includes("shipping_app") || (roles.includes("admin")||(!roles.includes("app_permissions_set")&&roles.some((role) => SHIPPING_BI_ACCESS_ROLES.has(role)))) || Boolean(allowlistedRole);
   if (!approved) return null;
   return roles.includes("admin") || roles.includes("shipping_admin") || allowlistedRole === "admin" ? "admin" : "shipping";
 };
