@@ -68,6 +68,7 @@ app.get("/api/deploy-status", (_req, res) => {
     returningDriverMode: "pickup-only-manual-intake-v1",
     appPermissionMode: "scoped-view-admin-v2",
     nflAppAccessMode: "explicit-only-v1",
+    sheartechLogMode: "issues-labor-hours-v1",
     ownerAdminProvisioning: ownerAdminProvisioningStatus,
     maintenanceAdminProvisioning: maintenanceAdminProvisioningStatus,
     maintenanceEditScopeMode: "sad-v2-only-v1",
@@ -377,6 +378,7 @@ const requireShiftReportAccess = requireRoleAccess(
 );
 
 require("./sad-v2").register(app, {db:chartSupabase, getOpenAIClient, requireAccess:requireRoleAccess(["admin","alarm_logs","maintenance_admin","maintenance_sad"],"Maintenance or alarm review access is required.","SAD v2")});
+require('./sheartech-log').register(app,{db:chartSupabase,requireRead:requireRoleAccess(['admin','maintenance','maintenance_view','maintenance_admin','maintenance_sad'],'Maintenance access is required.','Sheartech log')});
 require('./maintenance-log').register(app,{db:chartSupabase,authDb:supabase,getOpenAIClient,requireRead:requireRoleAccess(['admin','maintenance','alarm_logs','maintenance_view','maintenance_admin','maintenance_edit','maintenance_sad'],'Maintenance or Alarm Logs access is required.','Maintenance log'),requireWrite:requireRoleAccess(['admin','maintenance','maintenance_admin'],'Maintenance access is required to record voice logs.','Maintenance recording')});
 
 app.get('/api/bi-records',
