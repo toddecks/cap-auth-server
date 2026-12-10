@@ -7,7 +7,7 @@ function register(app,{auth,chart,roleRows,roleNames}) {
   const {data,error}=await auth.auth.getUser(token);
   if(error||!data?.user)return null;
   const roles=roleNames(await roleRows(data.user.id));
-  return {user:data.user,admin:roles.includes('admin')};
+  return {user:data.user,admin:roles.some(r=>['admin','forms_admin'].includes(r))};
  }
  app.get('/api/form-wording/:page',async(req,res)=>{
   res.set('Cache-Control','no-store');

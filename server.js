@@ -64,6 +64,7 @@ app.get("/api/deploy-status", (_req, res) => {
     releaseAutoResponseMode: "verification-wording-v1",
     smsReactionMode: "ignore-reaction-notices-v1",
     returningDriverMode: "pickup-only-manual-intake-v1",
+    appPermissionMode: "scoped-view-admin-v1",
     formNotificationsConfigured: Boolean(process.env.RESEND_API_KEY && process.env.PRO_FORMS_FROM_EMAIL),
     sadReviewMode: "prepared-snapshot-v1",
     maintenanceVoiceLogMode: "private-voice-text-log-edit-v4",
@@ -180,7 +181,9 @@ const supabase = createClient(AUTH_SUPABASE_URL, AUTH_SERVICE_ROLE_KEY);
 const chartSupabase = CHART_SUPABASE_URL && CHART_SERVICE_ROLE_KEY
   ? createClient(CHART_SUPABASE_URL, CHART_SERVICE_ROLE_KEY)
   : null;
+const appPermissions = require("./app-permissions");
 const ROLE_DEFINITIONS = [
+  ...appPermissions.definitions,
   { id: 26, name: "operating_monitor" },
   { id: 1, name: "admin" },
   { id: 2, name: "shipping" },
@@ -219,8 +222,9 @@ const normalizeRoleName = (value) =>
 
 const ensureKnownRoles = async () => {
   // Refuse to overwrite a pre-existing role ID during a future deployment.
-  const { data: existingMonitorRole, error: monitorRoleError } = await supabase.from("roles").select("id,name").eq("id",26).maybeSingle();
-  if (monitorRoleError || (existingMonitorRole && existingMonitorRole.name !== "operating_monitor")) throw new Error("Monitoring role allocation needs administrator review.");
+  const {data: existingRoles,error: roleError}=await supabase.from('roles').select('id,name');
+  if(roleError)throw roleError;
+  for(const role of ROLE_DEFINITIONS){const found=(existingRoles||[]).find(r=>r.id===role.id||r.name===role.name);if(found&&(found.id!==role.id||found.name!==role.name))throw new Error('Role allocation conflict: '+role.name);}
   const { error } = await supabase
     .from("roles")
     .upsert(ROLE_DEFINITIONS, { onConflict: "id" });
@@ -289,7 +293,7 @@ const requireRoleAccess = (requiredRoles, message, logLabel, allowedEmails = [])
     }
 
     const roleRows = await fetchUserRoleRows(user.id);
-    const roles = roleNamesFromRows(roleRows);
+    const roles = appPermissions.scopedRoles(roleNamesFromRows(roleRows),req.path);
     const email = String(user.email || "").trim().toLowerCase();
     if (!requiredRoles.some((role) => roles.includes(role)) && !allowedEmails.includes(email)) {
       return res.status(403).json({ error: message });
@@ -324,11 +328,14 @@ const requireAdminAccess = requireRoleAccess(
 );
 
 // Hub access is independent of individual application permissions.
-app.get('/api/hub/access', requireRoleAccess(['admin','hub'], 'Hub access is required.', 'Hub'), (req,res)=>{
+app.get('/api/hub/access', requireRoleAccess(['admin','hub','hub_admin'], 'Hub access is required.', 'Hub'), async (req,res)=>{
   res.set('Cache-Control','no-store');
-  res.json({allowed:true,email:req.authUser.email});
+  res.json({allowed:true,email:req.authUser.email,apps:appPermissions.all(req.authRoles)});
 });
 
+app.get('/api/apps/access',async(req,res)=>{res.set('Cache-Control','private, no-store');try{const token=getBearerToken(req);if(!token)return res.status(401).json({error:'Please sign in.'});const {data,error}=await supabase.auth.getUser(token);if(error||!data?.user)return res.status(401).json({error:'Please sign in again.'});res.json({apps:appPermissions.all(roleNamesFromRows(await fetchUserRoleRows(data.user.id)))});}catch{return res.status(503).json({error:'Unable to verify app access.'});}});
+const requireUserManagement = requireRoleAccess(['admin','hr_admin','users_admin'],'User Management administrator access is required.','User Management');
+const requireUserDirectory = requireRoleAccess(['admin','hr_admin','users_admin','users_view'],'User Management access is required.','User directory');
 const requireMonitorReportAccess = requireRoleAccess(['admin','operating_monitor'],'Read-only report access required.','Monitor reports');
 app.get('/api/monitor-reports/optisigns',requireMonitorReportAccess,async(req,res)=>{
  res.set('Cache-Control','private, no-store');
@@ -362,8 +369,8 @@ const requireShiftReportAccess = requireRoleAccess(
   "Shift report dashboard"
 );
 
-require("./sad-v2").register(app, {db:chartSupabase, getOpenAIClient, requireAccess:requireRoleAccess(["admin","alarm_logs","maintenance"],"Maintenance or alarm review access is required.","SAD v2")});
-require('./maintenance-log').register(app,{db:chartSupabase,authDb:supabase,getOpenAIClient,requireRead:requireRoleAccess(['admin','maintenance','alarm_logs'],'Maintenance or Alarm Logs access is required.','Maintenance log'),requireWrite:requireRoleAccess(['admin','maintenance'],'Maintenance access is required to record voice logs.','Maintenance recording')});
+require("./sad-v2").register(app, {db:chartSupabase, getOpenAIClient, requireAccess:requireRoleAccess(["admin","alarm_logs","maintenance","maintenance_admin","maintenance_sad"],"Maintenance or alarm review access is required.","SAD v2")});
+require('./maintenance-log').register(app,{db:chartSupabase,authDb:supabase,getOpenAIClient,requireRead:requireRoleAccess(['admin','maintenance','alarm_logs','maintenance_view','maintenance_admin','maintenance_edit','maintenance_sad'],'Maintenance or Alarm Logs access is required.','Maintenance log'),requireWrite:requireRoleAccess(['admin','maintenance','maintenance_admin'],'Maintenance access is required to record voice logs.','Maintenance recording')});
 
 app.get('/api/bi-records',
   requireRoleAccess(require('./bi-records').dashboardRoles,'BI report access is required.','BI Records'),
@@ -400,7 +407,7 @@ const createHrInvitation = async (email, requestedRoles = []) => {
   const cleanEmail = String(email || "").trim().toLowerCase();
   const expiresAt = new Date(Date.now() + HR_INVITATION_TTL_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const resolvedRoleIds = await resolveRoleIds(requestedRoles);
-  const roleIds = require("./monitoring").provisionRoleIds(resolvedRoleIds);
+  const roleIds = appPermissions.provision(resolvedRoleIds);
 
   await supabase
     .from("hr_invitations")
@@ -1080,9 +1087,9 @@ const resolveBiShippingRole = async (biUser) => {
   const roleRows = await fetchUserRoleRows(biUser.id);
   const roles = roleNamesFromRows(roleRows).map(normalizeRoleName);
   const allowlistedRole = SHIPPING_AUTH_MEMBERS.get(email) || null;
-  const approved = roles.includes("shipping_app") || roles.some((role) => SHIPPING_BI_ACCESS_ROLES.has(role)) || Boolean(allowlistedRole);
+  const approved = roles.includes("shipping_admin") || roles.includes("shipping_app") || roles.some((role) => SHIPPING_BI_ACCESS_ROLES.has(role)) || Boolean(allowlistedRole);
   if (!approved) return null;
-  return roles.includes("admin") || allowlistedRole === "admin" ? "admin" : "shipping";
+  return roles.includes("admin") || roles.includes("shipping_admin") || allowlistedRole === "admin" ? "admin" : "shipping";
 };
 
 const issueDriverShippingSession = async (biUser, shippingRole) => {
@@ -3648,7 +3655,7 @@ app.post("/api/create-user", requireAdminAccess, async (req, res) => {
   const cleanEmail = String(email).trim().toLowerCase();
 
   try {
-    const resolvedRoleIds = require("./monitoring").provisionRoleIds(await resolveRoleIds(roles));
+    const resolvedRoleIds = appPermissions.provision(await resolveRoleIds(roles));
     if (resolvedRoleIds.length === 0) {
       return res.status(400).json({ message: "No valid roles were selected." });
     }
@@ -3764,7 +3771,7 @@ app.post("/api/hr/register", async (req, res) => {
     const invitedRoleIds = Array.isArray(invitation?.metadata?.role_ids)
       ? invitation.metadata.role_ids
       : [];
-    const assignedRoleIds = require("./monitoring").provisionRoleIds(await resolveRoleIds(invitedRoleIds));
+    const assignedRoleIds = appPermissions.provision(await resolveRoleIds(invitedRoleIds));
     const roleRows = assignedRoleIds.map((role_id) => ({
       user_id: createdUserId,
       role_id
@@ -3775,6 +3782,7 @@ app.post("/api/hr/register", async (req, res) => {
       .upsert(roleRows, { onConflict: "user_id,role_id" });
 
     if (roleError) throw roleError;
+    if(assignedRoleIds.includes(115)){const {error}=await supabase.from('pickem_admins').upsert({user_id:createdUserId},{onConflict:'user_id'});if(error)throw error;}
 
     await acceptHrInvitation(invitationId, createdUserId);
 
@@ -3873,7 +3881,7 @@ const sendHrInvitation = async (email, code, expiresAt) => {
   return payload?.id || null;
 };
 
-app.post("/api/hr/admin/invitations", requireHrAdminAccess, async (req, res) => {
+app.post("/api/hr/admin/invitations", requireUserManagement, async (req, res) => {
   const email = String(req.body?.email || "").trim().toLowerCase();
   const requestedRoles = Array.isArray(req.body?.roles) ? req.body.roles : [];
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -3920,18 +3928,21 @@ app.post("/api/hr/admin/invitations", requireHrAdminAccess, async (req, res) => 
   }
 });
 
-app.get("/api/hr/admin/users", requireHrAdminAccess, async (req, res) => {
+app.get("/api/hr/admin/users", requireUserDirectory, async (req, res) => {
   const search = String(req.query.search || "").trim().toLowerCase();
 
   try {
-    const [authUsers, roleResult] = await Promise.all([
+    await ensureKnownRoles();
+    const [authUsers, roleResult, organizerResult] = await Promise.all([
       listAllAuthUsers(),
       supabase
         .from("user_roles")
-        .select("user_id,role_id,roles(name)")
+        .select("user_id,role_id,roles(name)"),
+      supabase.from("pickem_admins").select("user_id")
     ]);
 
     if (roleResult.error) throw roleResult.error;
+    if (organizerResult.error) throw organizerResult.error;
 
     const rolesByUser = new Map();
     (Array.isArray(roleResult.data) ? roleResult.data : []).forEach((row) => {
@@ -3942,6 +3953,7 @@ app.get("/api/hr/admin/users", requireHrAdminAccess, async (req, res) => {
       });
     });
 
+    for(const row of organizerResult.data||[]){const assigned=rolesByUser.get(row.user_id)||[];if(!assigned.some(r=>r.id===115))assigned.push({id:115,name:'pickem_admin'});rolesByUser.set(row.user_id,assigned);}
     const users = authUsers
       .filter((user) => !search || [user.email, profileFromAuthUser(user).first_name, profileFromAuthUser(user).last_name, user.user_metadata?.full_name, user.user_metadata?.name].filter(Boolean).join(" ").toLowerCase().includes(search))
       .map((user) => {
@@ -3972,7 +3984,7 @@ app.get("/api/hr/admin/users", requireHrAdminAccess, async (req, res) => {
   }
 });
 
-app.patch("/api/hr/admin/users/:id", requireHrAdminAccess, async (req, res) => {
+app.patch("/api/hr/admin/users/:id", requireUserManagement, async (req, res) => {
   const id = String(req.params.id || "").trim();
   const requestedEmail = req.body?.email;
   const email = requestedEmail === undefined
@@ -4010,7 +4022,7 @@ app.patch("/api/hr/admin/users/:id", requireHrAdminAccess, async (req, res) => {
   }
 });
 
-app.post("/api/hr/admin/users/:id/temporary-password", requireHrAdminAccess, async (req, res) => {
+app.post("/api/hr/admin/users/:id/temporary-password", requireUserManagement, async (req, res) => {
   const id = String(req.params.id || "").trim();
   if (!id) return res.status(400).json({ error: "A user id is required." });
 
@@ -4038,7 +4050,7 @@ app.post("/api/hr/admin/users/:id/temporary-password", requireHrAdminAccess, asy
   }
 });
 
-app.put("/api/hr/admin/users/:id/hr-access", requireHrAdminAccess, async (req, res) => {
+app.put("/api/hr/admin/users/:id/hr-access", requireUserManagement, async (req, res) => {
   const id = String(req.params.id || "").trim();
   const enabled = req.body?.enabled === true;
   if (!id) return res.status(400).json({ error: "A user id is required." });
@@ -4088,7 +4100,7 @@ app.get("/api/auth/roles", async (req, res) => {
         id: user.id,
         email: user.email || ""
       },
-      roles: roleNamesFromRows(roleRows),
+      roles: appPermissions.scopedRoles(roleNamesFromRows(roleRows),"/bi-reports"),
       user_roles: roleRows
     });
   } catch (err) {
@@ -4174,7 +4186,7 @@ const deleteUserHandler = async (req, res) => {
 };
 
 app.delete("/api/users/:id", requireAdminAccess, deleteUserHandler);
-app.delete("/api/hr/admin/users/:id", requireHrAdminAccess, deleteUserHandler);
+app.delete("/api/hr/admin/users/:id", requireUserManagement, deleteUserHandler);
 
 // Update user profile and login email
 const updateUserProfileHandler = async (req, res) => {
@@ -4223,7 +4235,7 @@ const updateUserProfileHandler = async (req, res) => {
 };
 
 app.patch("/api/users/:id/profile", requireAdminAccess, updateUserProfileHandler);
-app.patch("/api/hr/admin/users/:id/profile", requireHrAdminAccess, updateUserProfileHandler);
+app.patch("/api/hr/admin/users/:id/profile", requireUserManagement, updateUserProfileHandler);
 app.post("/api/users/:id/profile", requireAdminAccess, updateUserProfileHandler);
 
 // Update user roles
@@ -4236,21 +4248,26 @@ const updateUserRolesHandler = async (req, res) => {
   }
 
   try {
-    const resolvedRoleIds = require("./monitoring").provisionRoleIds(await resolveRoleIds(roles));
+    const resolvedRoleIds = appPermissions.provision(await resolveRoleIds(roles));
 
-    // Remove existing roles
-    const { error: deleteError } = await supabase.from("user_roles").delete().eq("user_id", id);
-    if (deleteError) throw deleteError;
-
-    // Insert new roles
-    const roleRows = resolvedRoleIds.map((role_id) => ({
-      user_id: id,
-      role_id,
-    }));
-
-    if (roleRows.length > 0) {
-      const { error: insertError } = await supabase.from("user_roles").insert(roleRows);
-      if (insertError) throw insertError;
+    const previous=await fetchUserRoleRows(id);
+    // Preserve roles outside this app catalog, including historical role IDs.
+    for(const row of previous)if(!ROLE_BY_ID.has(Number(row.role_id)))resolvedRoleIds.push(Number(row.role_id));
+    const before=new Set(previous.map(r=>Number(r.role_id))),after=new Set(resolvedRoleIds);
+    const added=[...after].filter(role=>!before.has(role));
+    const removed=[...before].filter(role=>!after.has(role));
+    const {data:priorOrganizer,error:organizerError}=await supabase.from('pickem_admins').select('user_id').eq('user_id',id).maybeSingle();
+    if(organizerError)throw organizerError;
+    try{
+      if(added.length){const {error}=await supabase.from('user_roles').upsert(added.map(role_id=>({user_id:id,role_id})),{onConflict:'user_id,role_id'});if(error)throw error;}
+      const organizer=after.has(115)?await supabase.from('pickem_admins').upsert({user_id:id},{onConflict:'user_id'}):await supabase.from('pickem_admins').delete().eq('user_id',id);
+      if(organizer.error)throw organizer.error;
+      if(removed.length){const {error}=await supabase.from('user_roles').delete().eq('user_id',id).in('role_id',removed);if(error)throw error;}
+    }catch(error){
+      if(added.length)await supabase.from('user_roles').delete().eq('user_id',id).in('role_id',added);
+      if(removed.length)await supabase.from('user_roles').upsert(removed.map(role_id=>({user_id:id,role_id})),{onConflict:'user_id,role_id'});
+      if(priorOrganizer)await supabase.from('pickem_admins').upsert({user_id:id},{onConflict:'user_id'});else await supabase.from('pickem_admins').delete().eq('user_id',id);
+      throw error;
     }
 
     return res.json({ success: true, roles: resolvedRoleIds });
@@ -4262,9 +4279,9 @@ const updateUserRolesHandler = async (req, res) => {
 
 app.put("/api/users/:id/roles", requireAdminAccess, updateUserRolesHandler);
 app.post("/api/users/:id/roles", requireAdminAccess, updateUserRolesHandler);
-app.put("/api/hr/admin/users/:id/roles", requireHrAdminAccess, updateUserRolesHandler);
-app.delete("/api/hr/admin/users/:id/monitor-access", requireHrAdminAccess, require("./monitoring").revokeHandler(supabase));
-app.post("/api/hr/admin/users/:id/roles", requireHrAdminAccess, updateUserRolesHandler);
+app.put("/api/hr/admin/users/:id/roles", requireUserManagement, updateUserRolesHandler);
+app.delete("/api/hr/admin/users/:id/monitor-access", requireUserManagement, require("./monitoring").revokeHandler(supabase));
+app.post("/api/hr/admin/users/:id/roles", requireUserManagement, updateUserRolesHandler);
 
 app.post("/api/users/:id/roles/add", requireAdminAccess, async (req, res) => {
   const { id } = req.params;
@@ -5783,7 +5800,7 @@ app.get("/api/quotes/status", (req, res) => {
   });
 });
 
-app.post("/api/quotes/extract", async (req, res) => {
+app.post("/api/quotes/extract", (req,res,next)=>requireRoleAccess(req.body?.mode==='workOrder'?['admin','work_order_pricing','work_order_admin']:['admin','quote_calculator','quote_admin'],'App access is required.','Quote extraction')(req,res,next), async (req, res) => {
   try {
     const openai = getOpenAIClient();
     if (!openai) return res.status(503).json({ error: "AI extraction is not configured on this server." });
@@ -7370,7 +7387,7 @@ app.get("/api/shift-report-dashboard", requireShiftReportAccess, async (_req, re
 app.get("/api/chart-data", require("./bi-data-access.cjs").gate({loadAccess:async(token)=>{
   const {data,error}=await supabase.auth.getUser(token);
   if(error||!data?.user?.id)return null;
-  return {user:data.user,roles:roleNamesFromRows(await fetchUserRoleRows(data.user.id))};
+  return {user:data.user,roles:appPermissions.scopedRoles(roleNamesFromRows(await fetchUserRoleRows(data.user.id)),"/bi-reports")};
 }}), async (req, res) => {
   const allowedTables = new Set(["psdata_loads", "psdata_loads_api", "psdata_production_tags_api", "psdata_iso_complaints", "psdata_appt_in", "psdata_cust_inv", "psdata_cust_inv_active_api"]);
   const table = String(req.query.table || "psdata_loads_api").trim();

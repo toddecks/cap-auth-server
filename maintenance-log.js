@@ -49,8 +49,8 @@ function createWorker({db,getOpenAIClient}){
 function register(app,{db,authDb,getOpenAIClient,requireRead,requireWrite}){
  const worker=createWorker({db,getOpenAIClient}),attempts=new Map();
  const limited=(req,res)=>{const id=req.authUser.id,now=Date.now();for(const[k,v]of attempts)if(now-v.at>3600000)attempts.delete(k);const v=attempts.get(id)||{at:now,n:0};if(v.n>=30){res.status(429).json({error:'Please wait before creating more recordings.'});return false;}v.n++;attempts.set(id,v);return true;};
- const canEdit=req=>req.authRoles.includes('admin')||(req.authRoles.includes('maintenance')&&['justin@coilsteelprocessing.com','sal@coilsteelprocessing.com'].includes(String(req.authUser.email||'').toLowerCase()));
- const canWrite=req=>req.authRoles.some(r=>['admin','maintenance'].includes(r));
+ const canEdit=req=>req.authRoles.some(r=>['admin','maintenance_admin','maintenance_edit'].includes(r))||(req.authRoles.includes('maintenance')&&['justin@coilsteelprocessing.com','sal@coilsteelprocessing.com'].includes(String(req.authUser.email||'').toLowerCase()));
+ const canWrite=req=>req.authRoles.some(r=>['admin','maintenance','maintenance_admin'].includes(r));
  const fail=res=>res.status(503).json({error:'Maintenance log is temporarily unavailable.'});
  app.get('/api/maintenance-log/config',requireRead,(req,res)=>res.json({machines:MACHINES,components:PARTS,canWrite:canWrite(req),canEdit:canEdit(req),supportsText:true,maxBytes:MAX_BYTES,maxSeconds:300,timeZone:'America/New_York'}));
  app.get('/api/maintenance-log/recorder-access',requireWrite,(req,res)=>res.json({machines:MACHINES,components:PARTS,canWrite:true,canEdit:canEdit(req),supportsText:true,maxBytes:MAX_BYTES,maxSeconds:300,timeZone:'America/New_York'}));
