@@ -26,18 +26,43 @@ test('Both waits until pickup check-in and ignores receiving completion',()=>{
  assert(confirmedDeparture({...visit,visit_type:'both'},[load],now));
  assert.equal(confirmedDeparture({...visit,visit_type:'dropoff'},[load],now),null);
 });
-function fixture({source='sms',error=false,alreadyDeparted=false}={}){
- const writes=[];let departed=false;
- const active={...visit,id:1,user_id:'driver',event_type:'manual_check_in',occurred_at:visit.entered_at,facility_name:'Prosperity Road',profile_snapshot:{name:'John'}};
- const conversation={id:'thread',channel:'app',arrival_id:1,status:'open',visit_type:'pickup',release_number:visit.release_number,created_at:visit.entered_at};
- const db={from(table){let patch;const q={select(){return q},is(){return q},not(){return q},order(){return q},gte(){return q},gt(){return q},in(){return q},eq(){return q},range(){return Promise.resolve({data:table==='driver_sms_arrivals'?(source==='sms'&&!departed?[active]:[]):source==='app'&&!departed?[conversation]:[]})},maybeSingle(){return Promise.resolve({data:alreadyDeparted?null:table==='driver_conversations'?conversation:table==='shipping_staff_checkins'?{checked_in_at:visit.checked_in_at}:active})},limit(){return Promise.resolve({data:[]})},single(){return Promise.resolve({data:active})},update(p){patch=p;return q},upsert(p){patch=p;return q},then(resolve){assert(['driver_sms_arrivals','driver_arrivals'].includes(table),'Never change messages or conversations');writes.push({table,patch});departed=true;return Promise.resolve({data:[{id:1}]}).then(resolve)}};return q}};
- const worker=createWorker({db,chart:{},now:()=>now,candidates:async()=>{if(error)throw Error('PS offline');return[load]}});return{worker,writes};
+function fixture({source='sms',error=false,alreadyDeparted=false,newSession=false,closeFailsOnce=false}={}){
+ const writes=[];
+ const active={...visit,id:1,user_id:'driver',event_type:'manual_check_in',occurred_at:visit.entered_at,facility_name:'Prosperity Road',profile_snapshot:{name:'John'},departed_at:alreadyDeparted?'2026-11-11T13:57:00.000Z':null};
+ const conversation={id:'thread',channel:source,arrival_id:1,status:'open',visit_type:'pickup',release_number:visit.release_number,created_at:visit.entered_at,session_started_at:newSession?'2026-11-11T15:30:00Z':visit.entered_at,session_ended_at:null};
+ const tables={driver_sms_arrivals:source==='sms'?[active]:[],driver_conversations:[conversation],driver_arrivals:source==='app'?[active,...(alreadyDeparted?[{id:2,client_event_id:'ps-shipped-1',event_type:'geofence_exit',occurred_at:'2026-11-11T13:57:00.000Z',user_id:'driver',facility_id:visit.facility_id}]:[])]:[],shipping_staff_checkins:[{conversation_id:'thread',checked_in_at:visit.checked_in_at}]};
+ let fail=closeFailsOnce;
+ const db={from(table){const filters=[];let patch,insert,offset=0,end=Infinity,max=Infinity;
+  const rows=()=>tables[table].filter(r=>filters.every(f=>f(r))).slice(offset,Math.min(end+1,max));
+  const execute=()=>{
+   if(patch){if(table==='driver_conversations'&&fail){fail=false;return {error:Error('temporary close failure')};}
+    const selected=rows();for(const row of selected)Object.assign(row,patch);writes.push({table,patch:{...patch}});return {data:selected.map(r=>({id:r.id}))};}
+   if(insert){const existing=tables[table].find(r=>r.client_event_id===insert.client_event_id);if(existing)return {data:[]};tables[table].push({...insert,id:2});writes.push({table,patch:insert});return {data:[{id:2}]};}
+   return {data:rows()};
+  };
+  const q={select(){return q},eq(k,v){filters.push(r=>r[k]===v);return q},is(k,v){filters.push(r=>v===null?r[k]==null:r[k]===v);return q},not(k,op,v){filters.push(r=>v===null?r[k]!=null:r[k]!==v);return q},gte(k,v){filters.push(r=>r[k]>=v);return q},gt(k,v){filters.push(r=>r[k]>v);return q},in(k,v){filters.push(r=>v.includes(r[k]));return q},order(){return q},range(a,b){offset=a;end=b;return q},limit(n){max=n;return q},maybeSingle(){const z=execute();return Promise.resolve(z.error?z:{data:z.data[0]||null})},single(){return q.maybeSingle()},update(v){patch=v;return q},upsert(v){insert=v;return q},then(resolve,reject){return Promise.resolve(execute()).then(resolve,reject)}};return q;
+ }};
+ const worker=createWorker({db,chart:{},now:()=>now,candidates:async()=>{if(error)throw Error('PS offline');return[load]}});return{worker,writes,tables,conversation};
 }
-for(const source of ['sms','app'])test(`worker records ${source} departure once and preserves conversation/history`,async()=>{
- const f=fixture({source});await f.worker.tick();await f.worker.tick();assert.equal(f.writes.length,1);assert.equal(f.worker.health.totalRemoved,1);
+for(const source of ['sms','app'])test(`worker records ${source} departure and closes its conversation without deleting history`,async()=>{
+ const f=fixture({source});await f.worker.tick();await f.worker.tick();assert.equal(f.writes.length,2);assert.equal(f.worker.health.totalRemoved,1);
  assert.equal(f.writes[0].patch[source==='sms'?'departed_at':'occurred_at'],'2026-11-11T13:57:00.000Z');
- if(source==='app')assert.equal(f.writes[0].patch.client_event_id,'ps-shipped-1');
+ assert.equal(f.conversation.status,'closed');assert.equal(f.conversation.session_ended_at,'2026-11-11T13:57:00.000Z');
+ assert.equal(f.tables.driver_conversations.length,1);
+ assert(f.writes.every(w=>['driver_sms_arrivals','driver_arrivals','driver_conversations'].includes(w.table)));
 });
-test('PS lookup failure and concurrent manual checkout never remove a truck',async()=>{
- for(const opts of [{error:true},{alreadyDeparted:true}]){const f=fixture(opts);await f.worker.tick();assert.equal(f.writes.length,0);}
+for(const source of ['sms','app'])test(`repairs an already recorded ${source} PS departure`,async()=>{
+ const f=fixture({source,alreadyDeparted:true});await f.worker.tick();assert.equal(f.conversation.status,'closed');assert.equal(f.writes.length,1);assert.equal(f.writes[0].table,'driver_conversations');
+});
+for(const source of ['sms','app'])test(`does not close a newer ${source} visit session`,async()=>{
+ const f=fixture({source,alreadyDeparted:true,newSession:true});await f.worker.tick();assert.equal(f.conversation.status,'open');assert.equal(f.writes.length,0);
+});
+for(const source of ['sms','app'])test(`retries ${source} conversation closing after a partial failure`,async()=>{
+ const f=fixture({source,closeFailsOnce:true});await f.worker.tick();assert.equal(f.conversation.status,'open');assert.equal(f.worker.health.state,'error');await f.worker.tick();assert.equal(f.conversation.status,'closed');assert.equal(f.worker.health.error,null);
+});
+test('does not close departed SMS thread without matching PS ship time',async()=>{
+ const f=fixture({alreadyDeparted:true});f.tables.driver_sms_arrivals[0].departed_at='2026-11-11T14:30:00Z';await f.worker.tick();assert.equal(f.conversation.status,'open');assert.equal(f.writes.length,0);
+});
+test('PS lookup failure never changes visits or conversations',async()=>{
+ const f=fixture({error:true});await f.worker.tick();assert.equal(f.writes.length,0);
 });
