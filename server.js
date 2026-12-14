@@ -58,6 +58,7 @@ app.get("/", (req, res) => {
 
 app.get("/api/deploy-status", (_req, res) => {
   res.json({
+    shippingMapSha256: crypto.createHash("sha256").update(fs.readFileSync(path.join(__dirname,"assets","shipping-map.jpg"))).digest("hex"),
     biDataAccessMode: "report-viewer-v5",
     formWordingMode: "admin-wording-v1",
     formBuilderMode: "admin-builder-notify-v3",
