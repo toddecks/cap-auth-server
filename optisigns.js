@@ -18,11 +18,21 @@ async function readPlaylist(token, fetcher = fetch) {
     return {asset_id:a._id,revision_hash:hash(metadata),metadata,position};
   });
 }
+let phase='waiting';
+function archiveHealth(){return {version:1,phase};}
 function registerOptisigns(app, {db, requireAdminAccess, encryptionSecret}) {
   const key = crypto.createHash('sha256').update('csp-optisigns:'+encryptionSecret).digest();
   const seal = token => {const iv=crypto.randomBytes(12), c=crypto.createCipheriv('aes-256-gcm',key,iv);return Buffer.concat([iv,c.update(token),c.final(),c.getAuthTag()]).toString('base64');};
   const unseal = text => {const b=Buffer.from(text,'base64'),d=crypto.createDecipheriv('aes-256-gcm',key,b.subarray(0,12));d.setAuthTag(b.subarray(-16));return Buffer.concat([d.update(b.subarray(12,-16)),d.final()]).toString();};
-  let pending=null;
+  let pending=null, mediaJob=null, mediaStatus=null;
+  function startMediaSync(token){
+    if(mediaJob)return;
+    phase='checking';mediaStatus={running:true};
+    mediaJob=require('./optisigns-media').copyMissing(db,token)
+      .then(stats=>{mediaStatus=stats;phase=stats.failed?'partial':stats.unavailable?'needs-originals':'ready';})
+      .catch(()=>{phase='error';mediaStatus={error:true};})
+      .finally(()=>{mediaJob=null;});
+  }
   const checked = async q => {const {data,error}=await q;if(error)throw error;return data;};
   async function sync() {
     if(pending)return pending;
@@ -30,9 +40,11 @@ function registerOptisigns(app, {db, requireAdminAccess, encryptionSecret}) {
       const settings=await checked(db.from('optisigns_connection').select('*').eq('id',1).single());
       if(!settings.token_ciphertext)throw new Error('Connect an OptiSigns API credential to refresh Main Playlist.');
       try {
-        const items=await readPlaylist(unseal(settings.token_ciphertext));
+        const token=unseal(settings.token_ciphertext);
+        const items=await readPlaylist(token);
         // Apply the entire successful snapshot in one database transaction.
         await checked(db.rpc('apply_optisigns_snapshot',{items}));
+        startMediaSync(token);
         return {ok:true,count:items.length};
       } catch(e) {
         await db.from('optisigns_connection').update({last_error:e.message?.startsWith('OptiSigns')||e.message?.startsWith('Main Playlist')?e.message:'Sync failed. Saved content has been retained.'}).eq('id',1);
@@ -42,7 +54,7 @@ function registerOptisigns(app, {db, requireAdminAccess, encryptionSecret}) {
     return pending;
   }
   app.get('/api/optisigns/status',requireAdminAccess,async(req,res)=>{
-    try {const s=await checked(db.from('optisigns_connection').select('last_synced_at,last_error,token_expires_at').eq('id',1).single());res.set('Cache-Control','no-store').json(s);}catch{res.status(500).json({error:'Unable to read connection status.'});}
+    try {const s=await checked(db.from('optisigns_connection').select('last_synced_at,last_error,token_expires_at').eq('id',1).single());res.set('Cache-Control','no-store').json({...s,mediaStatus});}catch{res.status(500).json({error:'Unable to read connection status.'});}
   });
   app.post('/api/optisigns/connect',requireAdminAccess,async(req,res)=>{
     try{
@@ -54,7 +66,10 @@ function registerOptisigns(app, {db, requireAdminAccess, encryptionSecret}) {
     }catch{res.status(400).json({error:'Unable to connect. Check that this API key can read Main Playlist.'});}
   });
   app.post('/api/optisigns/sync',requireAdminAccess,async(req,res)=>{try{res.json(await sync());}catch{res.status(502).json({error:'Refresh failed. Saved content has been retained. Check the OptiSigns API key.'});}});
+  checked(db.from('optisigns_connection').select('token_ciphertext').eq('id',1).single())
+    .then(settings=>{if(settings.token_ciphertext)startMediaSync(unseal(settings.token_ciphertext));})
+    .catch(()=>{phase='error';});
   const timer=setInterval(()=>sync().catch(()=>{}),5*60*1000);timer.unref();
   return {sync};
 }
-module.exports={registerOptisigns,readPlaylist,hash};
+module.exports={archiveHealth,registerOptisigns,readPlaylist,hash};
