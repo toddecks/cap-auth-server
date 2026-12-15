@@ -120,6 +120,7 @@ app.get("/api/deploy-status", (_req, res) => {
     shippingAfterHoursReplyMode: "shared-early-close-v3-6pm-reset",
     shippingManualDriverLookupMode: "phone-first-v1",
     shippingManualReplyMode: "pause-until-checkin-v1",
+    shippingDeliveryAlias: require('./driver-visit-flow').visitType('delivery') === 'dropoff',
     shippingDropoffMapMode: "first-visit-map-v1",
     shippingCoilRoutingMode: "paused-generic-checkin-v3",
     shippingPermanentDelete: permanentConversations.health,

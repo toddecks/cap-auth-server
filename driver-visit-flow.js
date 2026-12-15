@@ -5,7 +5,7 @@ const PICKUP_CHECKIN='You have been successfully checked in. Please pull around 
 const PICKUP_PPE='Please have all required PPE ready before entering the facility, including a hard hat, safety glasses, and fully enclosed shoes.';
 // Explicit common typos avoid treating unrelated short words as arrival intent.
 const PICKUP_WORDS = String.raw`(?:pick[\s-]*up|picking[\s-]*up|pik[\s-]*up|pic[\s-]*up|pck[\s-]*up|pcik[\s-]*up|pikc[\s-]*up|pick[\s-]*pu|pick[\s-]*upp|pick[\s-]*ip|pick[\s-]*uo|pickng[\s-]*up|piking[\s-]*up)`;
-const DROPOFF_WORDS = String.raw`(?:drop[\s-]*off|dropping[\s-]*off|drop[\s-]*of|dropp[\s-]*off|dropp[\s-]*of|drpo[\s-]*off|dorp[\s-]*off|drp[\s-]*off|dro[\s-]*off|drop[\s-]*offf|drop[\s-]*oft|droping[\s-]*off|dropping[\s-]*of)`;
+const DROPOFF_WORDS = String.raw`(?:delivery|drop[\s-]*off|dropping[\s-]*off|drop[\s-]*of|dropp[\s-]*off|dropp[\s-]*of|drpo[\s-]*off|dorp[\s-]*off|drp[\s-]*off|dro[\s-]*off|drop[\s-]*offf|drop[\s-]*oft|droping[\s-]*off|dropping[\s-]*of)`;
 // Exact sign wording plus the corresponding native-app labels. Unicode word
 // boundaries keep Cyrillic commands out of names and longer unrelated words.
 const TRANSLATED_VISITS = [
