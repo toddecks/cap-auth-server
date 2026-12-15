@@ -20,7 +20,7 @@ test('exact initial reply and three- and five-minute follow-ups, persistent acro
  const f=fixture();await f.worker.tick();assert.equal(f.sends[0].body,VERIFY);
  f.advance(179999);await f.worker.tick();assert.equal(f.sends.length,1);
  f.advance(1);await createWorker(f.options).tick();assert.equal(f.sends[1].body,SOON);
- f.advance(119999);await f.worker.tick();assert.equal(f.sends.length,2);
+ f.advance(299999);await f.worker.tick();assert.equal(f.sends.length,2);
  f.advance(1);await createWorker(f.options).tick();assert.equal(f.sends[2].body,ASSIST);
  await f.worker.tick();assert.equal(f.sends.length,3);assert.equal(f.worker.health.error,null);
 });
@@ -33,7 +33,7 @@ for(const action of ['reply','checkin','close','dropoff'])test(action+' cancels 
  await f.worker.tick();assert.equal(f.sends.length,1);
 });
 test('app channel records both messages without texting',async()=>{
- const f=fixture('app');await f.worker.tick();f.advance(180000);await f.worker.tick();f.advance(120000);await f.worker.tick();assert.equal(f.sends.length,0);assert.deepEqual(f.tables.driver_messages.map(m=>m.body),[VERIFY,SOON,ASSIST]);
+ const f=fixture('app');await f.worker.tick();f.advance(180000);await f.worker.tick();f.advance(300000);await f.worker.tick();assert.equal(f.sends.length,0);assert.deepEqual(f.tables.driver_messages.map(m=>m.body),[VERIFY,SOON,ASSIST]);
 });
 test('old visits and placeholder release numbers are excluded',async()=>{
  for(const patch of [{created_at:'2026-09-28T00:00:00Z'},{release_number:'TEXT1234'},{release_number:''},{visit_type:'dropoff'}]){
@@ -73,7 +73,21 @@ test('one-minute pickup followup stays active without timed checkout',async()=>{
 for(const action of ['closed','dropoff','failed','old'])test('no checkin followup for '+action,async()=>{
  const f=checkedFixture();if(action==='closed')f.tables.driver_conversations[0].status='closed';if(action==='dropoff')f.tables.driver_conversations[0].visit_type='dropoff';if(action==='failed')f.tables.driver_messages[0].delivery_status='failed';if(action==='old')f.tables.shipping_staff_checkins[0].checked_in_at='2026-09-29T17:00:00Z';f.advance(60000);await f.worker.tick();assert.equal(f.sends.length,0);
 });
-test('restart after five minutes sends assistance without two simultaneous reminders',async()=>{const f=fixture();await f.worker.tick();f.advance(310000);await createWorker(f.options).tick();assert.deepEqual(f.sends.map(m=>m.body),[VERIFY,ASSIST]);});
+test('late first reminder starts a fresh five-minute wait across restarts',async()=>{
+ const f=fixture();await f.worker.tick();f.advance(310000);await createWorker(f.options).tick();
+ assert.deepEqual(f.sends.map(m=>m.body),[VERIFY,SOON]);
+ f.advance(299999);await f.worker.tick();assert.equal(f.sends.length,2);
+ f.advance(1);await createWorker(f.options).tick();await f.worker.tick();
+ assert.deepEqual(f.sends.map(m=>m.body),[VERIFY,SOON,'Please call 419-269-9706 and press 5 for assistance.']);
+});
+for(const action of ['staff reply','failed reminder','closed'])test(action+' prevents the assistance follow-up',async()=>{
+ const f=fixture();await f.worker.tick();f.advance(180000);await f.worker.tick();
+ assert.equal(f.sends[1].body,SOON);
+ if(action==='staff reply')f.tables.driver_messages.push({conversation_id:'visit-1',direction:'shipping_to_driver',sender_user_id:'staff',delivery_status:'sent',sent_at:new Date(f.options.now()).toISOString()});
+ if(action==='failed reminder')f.tables.driver_messages.find(m=>m.body===SOON).delivery_status='failed';
+ if(action==='closed')f.tables.driver_conversations[0].status='closed';
+ f.advance(300000);await createWorker(f.options).tick();assert.equal(f.sends.length,2);
+});
 
 test('an older conversation remains checked in after thirty minutes',async()=>{const f=checkedFixture();f.tables.driver_conversations[0].created_at='2026-09-29T17:00:00Z';f.advance(1800000);await f.worker.tick();assert.equal(f.checkouts.length,0);});
 test('new visit in an existing thread gets exactly one verification despite old check-in and replies',async()=>{
@@ -113,7 +127,7 @@ test('Both explicit PICK UP starts standard timers without staff takeover',async
  f.advance(600000);inbound('PICK UP');await f.worker.tick();assert.deepEqual(f.sends.map(m=>m.body),[VERIFY]);
  f.advance(179999);await f.worker.tick();assert.equal(f.sends.length,1);
  f.advance(1);await createWorker(f.options).tick();assert.equal(f.sends[1].body,SOON);
- f.advance(120000);await f.worker.tick();assert.equal(f.sends[2].body,ASSIST);
+ f.advance(300000);await f.worker.tick();assert.equal(f.sends[2].body,ASSIST);
  inbound('PICK UP');await f.worker.tick();assert.equal(f.sends.length,3,'repeat command must not restart or duplicate reminders');
  assert.equal(c.visit_type,'both');assert.equal(f.checkouts.length,0);
 });
@@ -129,14 +143,14 @@ test('Both pickup hours use return time, not earlier unloading arrival time',asy
  f.tables.driver_messages.push({conversation_id:'visit-1',direction:'driver_to_shipping',body:'PICK UP',sent_at:new Date(f.options.now()).toISOString()});
  await f.worker.tick();assert.deepEqual(f.sends.map(m=>m.body),[require('./after-hours-reply').BODY]);
 });
-for(const type of ['pickup','both'])test(type+' command immediately requests missing release and starts 3/5 minute timers',async()=>{
+for(const type of ['pickup','both'])test(type+' command immediately requests missing release and starts consecutive 3 and 5 minute timers',async()=>{
  const f=fixture();const c=f.tables.driver_conversations[0];c.visit_type=type;c.release_number='';
  f.tables.driver_messages.push({conversation_id:c.id,direction:'driver_to_shipping',body:'PICK UP',sent_at:new Date(f.options.now()).toISOString()});
  await f.worker.tick();assert.equal(f.sends[0].body,'Please send your name, release number, and carrier name for verification and further instructions.');
  f.advance(179999);await f.worker.tick();assert.equal(f.sends.length,1);
  f.advance(1);await createWorker(f.options).tick();assert.equal(f.sends[1].body,SOON);
  c.release_number='254571';await f.worker.tick();assert.equal(f.sends.length,2,'Supplying release must not restart timers or repeat prompt');
- f.advance(120000);await f.worker.tick();assert.equal(f.sends[2].body,ASSIST);
+ f.advance(300000);await f.worker.tick();assert.equal(f.sends[2].body,ASSIST);
 });
 test('Both details without PICK UP do not start pickup reminders',async()=>{
  const f=fixture();f.tables.driver_conversations[0].visit_type='both';
@@ -210,7 +224,7 @@ for(const type of ['pickup','both'])for(const scenario of ['timers','closed-hour
   }
   if(scenario==='staff-reply')f.tables.driver_messages.push({conversation_id:c.id,direction:'shipping_to_driver',sender_user_id:'staff',delivery_status:'sent',sent_at:new Date(f.options.now()).toISOString()});
   if(scenario==='checkout'){c.status='closed';c.session_ended_at=new Date(f.options.now()).toISOString();}
-  f.advance(180000);await worker.tick();f.advance(120000);await createWorker(f.options).tick();await worker.tick();
+  f.advance(180000);await worker.tick();f.advance(300000);await createWorker(f.options).tick();await worker.tick();
   if(['staff-reply','checkout','closed-hours'].includes(scenario))assert.equal(replies().length,1);
   else if(scenario==='invalid-correction')assert.equal(replies().at(-1),require('./release-attempts').ACCEPTED);
   else assert.deepEqual(replies().slice(-2),[SOON,ASSIST]);

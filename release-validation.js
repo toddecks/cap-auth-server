@@ -4,7 +4,7 @@
 const session=require('./visit-session');
 const RELEASE_VALIDATION_ENABLED = true;
 const VERIFY = require('./driver-visit-flow').PICKUP_PROMPT;
-const ASSIST = 'Please call 419-269-9706 for assistance.';
+const ASSIST = 'Please call 419-269-9706 and press 5 for assistance.';
 const ENABLED_AT = '2026-09-29T16:03:02Z';
 const WAIT_MS = 3 * 60 * 1000;
 const ASSIST_MS = 5 * 60 * 1000;
@@ -23,7 +23,7 @@ const validPickup = c => c.status === 'open' && ['pickup','both'].includes(c.vis
   Boolean(String(c.release_number || '').trim()) && !/^(TEXT\s*\d*|drop[ -]?off|pick[ -]?up)$/i.test(String(c.release_number).trim());
 
 function createWorker({isReturningDriver=require('./returning-driver').held,getOfficeOverride=async()=>null, db, chart, silentStore=chart?require('./release-review-store').createStore(chart):undefined, twilio, messagingServiceSid, publicBaseUrl, scheduleStatusSync = () => {}, now = () => Date.now(), releaseValidationEnabled = RELEASE_VALIDATION_ENABLED, sendBothImages = require('./both-visit-images').sendBothImages, attachAppMap = require('./dropoff-map').attachAppMap}) {
-  const health = {mode:'pickup-followups-v33-hold-after-verifying',releaseValidationEnabled,pollIntervalMs:5000,state:'idle',lastChecked:null,lastIngest:null,error:null};
+  const health = {mode:'pickup-followups-v34-five-after-soon',releaseValidationEnabled,pollIntervalMs:5000,state:'idle',lastChecked:null,lastIngest:null,error:null};
   let running = false, timer;
   const mediaJobs=new Map();
   async function result(query) { const r = await query; if(r.error) throw r.error; return r.data; }
@@ -174,11 +174,17 @@ function createWorker({isReturningDriver=require('./returning-driver').held,getO
       return send(c,'verify',prompt);
     }
     if(['failed','undelivered'].includes(initial.delivery_status)) return;
-    if(now() - Date.parse(initial.sent_at) >= ASSIST_MS && !messages.some(m => m.client_message_id === `release-wait:assist:${session.key(c)}`)) {
+    const key = session.key(c);
+    if(messages.some(m => m.client_message_id === `release-wait:assist:${key}`)) return;
+    // Use the saved reminder time even when the worker runs late or restarts.
+    const soon = messages.find(m => m.client_message_id === `release-wait:soon:${key}`);
+    if(!soon) {
+      if(now() - Date.parse(initial.sent_at) >= WAIT_MS) await send(c,'soon',SOON);
+      return;
+    }
+    if(!['failed','undelivered'].includes(soon.delivery_status)
+      && now() - Date.parse(soon.sent_at) >= ASSIST_MS) {
       await send(c,'assist',ASSIST);
-    } else if(now() - Date.parse(initial.sent_at) >= WAIT_MS && now() - Date.parse(initial.sent_at) < ASSIST_MS
-      && !messages.some(m => m.client_message_id === `release-wait:soon:${session.key(c)}`)) {
-      await send(c,'soon',SOON);
     }
   }
   async function respondAfterHours(id){
