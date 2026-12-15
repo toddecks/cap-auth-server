@@ -4417,47 +4417,10 @@ app.post("/api/users/:id/force-password-change", requireAdminAccess, async (req,
   }
 });
 
-app.post("/api/users/:id/send-reset-email", requireAdminAccess, async (req, res) => {
-  const { id } = req.params;
-  const redirectTo =
-    String(req.body?.redirectTo || "").trim() ||
-    "https://bi.coilsteelprocessing.com/reset-password.html";
-
-  try {
-    const { data: publicUser, error: userError } = await supabase
-      .from("users")
-      .select("email")
-      .eq("id", id)
-      .maybeSingle();
-
-    if (userError) {
-      console.warn("Reset email public user lookup failed:", userError);
-    }
-
-    let email = publicUser?.email || "";
-    if (!email) {
-      const { data: authUser, error: authLookupError } = await supabase.auth.admin.getUserById(id);
-      if (authLookupError || !authUser?.user?.email) {
-        console.error("Reset email auth lookup failed:", authLookupError);
-        return res.status(404).json({ error: "User email not found." });
-      }
-      email = authUser.user.email;
-    }
-
-    const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo
-    });
-
-    if (resetError) {
-      console.error("Reset email send failed:", resetError);
-      return res.status(400).json({ error: resetError.message || "Failed to send reset email." });
-    }
-
-    return res.json({ success: true, email });
-  } catch (err) {
-    console.error("Send reset email endpoint error:", err);
-    return res.status(500).json({ error: err.message || "Failed to send reset email." });
-  }
+require('./password-reset')(app, {
+  supabase, requireAdminAccess, findUser:findAuthUserByEmail,
+  consumeAttempt:consumeShippingAuthAttempt, render:renderStoredTemplate,
+  from:HR_INVITE_FROM_EMAIL || SHIPPING_AUTH_FROM_EMAIL, apiKey:RESEND_API_KEY
 });
 
 app.get("/api/pro/maintenance-orders/:publicToken/acknowledge", async (req, res) => {
