@@ -60,13 +60,34 @@ function register(app,{db,authDb,getOpenAIClient,requireRead,requireWrite}){
  app.get(['/api/maintenance-log/config','/api/sad-v2/maintenance-log/config'],requireRead,(req,res)=>res.json({machines:MACHINES,components:PARTS,canWrite:!sadScope(req)&&canWrite(req),canEdit:canEdit(req),supportsText:true,maxBytes:MAX_BYTES,maxSeconds:300,timeZone:'America/New_York'}));
  app.get(['/api/maintenance-log/recorder-access','/api/sad-v2/maintenance-log/recorder-access'],requireWrite,(req,res)=>res.json({machines:MACHINES,components:PARTS,canWrite:true,canEdit:canEdit(req),supportsText:true,maxBytes:MAX_BYTES,maxSeconds:300,timeZone:'America/New_York'}));
  const personName=u=>String(u.user_metadata?.full_name||u.user_metadata?.first_name||u.email||'Maintenance').slice(0,160);
- async function technicians(req){const people=[{id:req.authUser.id,name:personName(req.authUser)}];if(authDb){const records=await checked(authDb.from('user_roles').select('user_id').eq('role_id',8));for(const r of records||[]){if(people.some(p=>p.id===r.user_id))continue;const result=await authDb.auth.admin.getUserById(r.user_id);if(!result.error&&result.data?.user&&!result.data.user.deleted_at)people.push({id:r.user_id,name:personName(result.data.user)});}}return people.sort((a,b)=>a.name.localeCompare(b.name));}
+ const roster=['Sal Delacruz','Justin Drouillard','Aaron Mosley','Matt Parsons','Bryan Perry','Tim Scott','Brian Walter'];
+ const nameKey=name=>name.toLowerCase().replace(/\s+/g,'');
+ async function technicians(req){
+  const people=[{id:req.authUser.id,name:personName(req.authUser)}];
+  if(authDb){
+   const records=await checked(authDb.from('user_roles').select('user_id').eq('role_id',8));
+   for(const r of records||[]){
+    if(people.some(p=>p.id===r.user_id))continue;
+    const result=await authDb.auth.admin.getUserById(r.user_id);
+    const user=result.data?.user;
+    if(!result.error&&user&&!user.deleted_at)people.push({id:r.user_id,name:personName(user)});
+   }
+  }
+  if(!String(req.path||'').startsWith('/api/sad-v2/')){
+   for(const name of roster){
+    const match=people.find(p=>nameKey(p.name)===nameKey(name));
+    if(match)match.name=name;
+    else people.push({id:'roster:'+nameKey(name),name});
+   }
+  }
+  return people.sort((a,b)=>a.name.localeCompare(b.name));
+ }
  app.get(['/api/maintenance-log/technicians','/api/sad-v2/maintenance-log/technicians'],requireWrite,async(req,res)=>{try{res.set('Cache-Control','private, no-store').json({technicians:await technicians(req),currentUserId:req.authUser.id});}catch{return fail(res);}});
  const PHOTO_BUCKET='csp-maintenance-photos',PHOTO_TYPES={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'};
  app.post('/api/maintenance-log/:id/photos',requireWrite,async(req,res)=>{const types=req.body?.mime_types;if(!Array.isArray(types)||types.length>3||types.some(t=>!PHOTO_TYPES[t]))return res.status(400).json({error:'Choose up to 3 JPEG, PNG, or WebP photos.'});try{const row=await checked(db.from('csp_maintenance_logs').select('id,status').eq('id',req.params.id).eq('created_by',req.authUser.id).maybeSingle());if(!row)return res.status(404).json({error:'Recording not found.'});if(row.status!=='awaiting_audio')return res.status(409).json({error:'This recording has already been submitted.'});const photos=types.map((mime,i)=>({path:row.id+'/photo-'+i+'.'+PHOTO_TYPES[mime],mime}));await checked(db.from('csp_maintenance_logs').update({photos}).eq('id',row.id).eq('created_by',req.authUser.id).eq('status','awaiting_audio'));const uploads=[];for(const photo of photos){const signed=await checked(db.storage.from(PHOTO_BUCKET).createSignedUploadUrl(photo.path,{upsert:true}));uploads.push({uploadUrl:signed?.signedUrl||null});}res.json({uploads});}catch{return fail(res);}});
  app.get(['/api/maintenance-log/:id/photos','/api/sad-v2/maintenance-log/:id/photos'],requireRead,async(req,res)=>{try{const row=await checked(db.from('csp_maintenance_logs').select('photos,status').eq('id',req.params.id).maybeSingle());if(!row||row.status==='awaiting_audio')return res.status(404).json({error:'Recording not found.'});const photos=[];for(const photo of row.photos||[]){const signed=await checked(db.storage.from(PHOTO_BUCKET).createSignedUrl(photo.path,120));photos.push({url:signed.signedUrl});}res.set('Cache-Control','private, no-store').json({photos});}catch{return fail(res);}});
  app.post('/api/maintenance-log/drafts',requireWrite,async(req,res)=>{if(!limited(req,res))return;let value;try{value=validate(req.body);}catch(e){return res.status(400).json({error:e.message});}try{
-  let technician_id=req.authUser.id,technician_name=personName(req.authUser);if(req.body.technician_id&&req.body.technician_id!==req.authUser.id){const selected=(await technicians(req)).find(p=>p.id===req.body.technician_id);if(!selected)return res.status(400).json({error:'Select a maintenance person from the list.'});technician_id=selected.id;technician_name=selected.name;}
+  let technician_id=req.authUser.id,technician_name=personName(req.authUser);if(req.body.technician_id&&req.body.technician_id!==req.authUser.id){const selected=(await technicians(req)).find(p=>p.id===req.body.technician_id);if(!selected)return res.status(400).json({error:'Select a maintenance person from the list.'});technician_id=selected.id.startsWith('roster:')?null:selected.id;technician_name=selected.name;}
   const id=randomUUID(),audio_path=value.mime_type?id+'/voice.'+TYPES[value.mime_type]:null;
   await checked(db.from('csp_maintenance_logs').insert({...value,id,audio_path,technician_id,technician_name,created_by:req.authUser.id,author_name:String(req.authUser.user_metadata?.full_name||req.authUser.email||'Maintenance').slice(0,160),status:'awaiting_audio'}));
   const signed=audio_path?await checked(db.storage.from(BUCKET).createSignedUploadUrl(audio_path,{upsert:false})):null;

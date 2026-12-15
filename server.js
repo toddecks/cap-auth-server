@@ -77,6 +77,7 @@ app.get("/api/deploy-status", (_req, res) => {
     maintenanceEditScopeMode: "sad-v2-only-v1",
     formNotificationsConfigured: Boolean(process.env.RESEND_API_KEY && process.env.PRO_FORMS_FROM_EMAIL),
     sadReviewMode: "prepared-snapshot-v1",
+    maintenanceRosterMode: "shift-report-v1",
     maintenanceVoiceLogMode: "private-voice-text-log-edit-v4",
     maintenanceVoiceLogConfigured: Boolean(getOpenAIClient()),
     operatingMonitorMode: "aggregate-viewer-v1",
