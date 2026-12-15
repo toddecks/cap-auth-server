@@ -1250,6 +1250,13 @@ app.post('/api/shipping/auth/app-code', async (req,res) => {
   }catch(error){console.error('Shipping app code:',error.message);return res.status(500).json({error:'Could not send the sign-in code. Please try again.'});}
 });
 
+app.post("/api/hr/auth/magic-link", require("./hr-magic-link")({
+  supabase, findUser:findAuthUserByEmail,
+  rolesFor:async id => roleNamesFromRows(await fetchUserRoleRows(id)),
+  consumeAttempt:consumeShippingAuthAttempt, render:renderStoredTemplate,
+  from:HR_INVITE_FROM_EMAIL || SHIPPING_AUTH_FROM_EMAIL, apiKey:RESEND_API_KEY
+}));
+
 app.post("/api/shipping/auth/magic-link", async (req, res) => {
   res.set("Cache-Control", "no-store");
   const email = String(req.body?.email || "").trim().toLowerCase();
