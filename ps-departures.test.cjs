@@ -66,3 +66,24 @@ test('does not close departed SMS thread without matching PS ship time',async()=
 test('PS lookup failure never changes visits or conversations',async()=>{
  const f=fixture({error:true});await f.worker.tick();assert.equal(f.writes.length,0);
 });
+
+test('PS arrival window includes 30 minutes before entry through 30 minutes after check-in',()=>{
+ const check=arrivalTime=>confirmedDeparture({...visit,checked_in_at:'2026-11-11T13:05:00Z'},[{...load,arrivalTime}],now);
+ assert.equal(check('07:28:59'),null);
+ assert.ok(check('07:29:00'));
+ assert.ok(check('08:35:00'));
+ assert.equal(check('08:35:01'),null);
+});
+
+test('PS pickups with an early or late recorded arrival clear at shipment time',()=>{
+ for(const [bolNumber,poRel,entered,checked,arrivalTime,shipTime] of [
+  ['95929','968637','09:27:51.824','09:38:47.044','09:11:00','10:26:00'],
+  ['95809','73421','11:10:41.984','11:14:17.141','11:42:00','12:30:00']
+ ]){
+  const date='2026-12-15', local=time=>date+'T'+time+'-05:00';
+  const pickup={...visit,release_number:poRel,entered_at:local(entered),checked_in_at:local(checked)};
+  const row={...load,bolNumber,poRel,arrivalDate:date,shipDate:date,arrivalTime,shipTime};
+  assert.deepEqual(confirmedDeparture(pickup,[row],Date.parse(local('14:30:00'))),
+   {bolNumber,departedAt:new Date(local(shipTime)).toISOString()});
+ }
+});

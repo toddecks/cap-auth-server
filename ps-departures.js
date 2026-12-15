@@ -1,4 +1,5 @@
 'use strict';
+const ARRIVAL_TOLERANCE_MS = 30 * 60000;
 const {doorMatches}=require('./release-doors');
 const normalize=v=>String(v||'').normalize('NFKC').toUpperCase().replace(/[^A-Z0-9]/g,'');
 const localDay=ms=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(ms));
@@ -34,14 +35,14 @@ function confirmedDeparture(visit,rows,now=Date.now()){
  const bols=new Set(candidates.map(r=>String(r.bolNumber||'').trim()));
  if((!combo&&bols.size!==1)||bols.has(''))return null;
  const times=candidates.map(r=>({arrival:easternTimestamp(r.arrivalDate,r.arrivalTime),ship:easternTimestamp(r.shipDate,r.shipTime)}));
- if(times.some(t=>!Number.isFinite(t.arrival)||!Number.isFinite(t.ship)||t.arrival<entered-15*60000||t.arrival>checked+15*60000||t.ship<checked||t.ship<t.arrival||t.ship>now))return null;
+ if(times.some(t=>!Number.isFinite(t.arrival)||!Number.isFinite(t.ship)||t.arrival<entered-ARRIVAL_TOLERANCE_MS||t.arrival>checked+ARRIVAL_TOLERANCE_MS||t.ship<checked||t.ship<t.arrival||t.ship>now))return null;
  // Conflicting snapshots are not confirmation of one departure.
  if(!combo&&(new Set(times.map(t=>t.ship)).size!==1||new Set(times.map(t=>t.arrival)).size!==1))return null;
  if(combo&&Math.max(...times.map(t=>t.arrival))-Math.min(...times.map(t=>t.arrival))>15*60000)return null;
  return {departedAt:new Date(Math.max(...times.map(t=>t.ship))).toISOString(),bolNumber:combo?String(combo.primary.bolNumber).trim():[...bols][0]};
 }
 function createWorker({db,chart,now=()=>Date.now(),candidates=require('./release-catalog').releaseCandidatesForMany}){
- const health={mode:'ps-shipped-departures-v3-close-threads',state:'idle',lastChecked:null,confirmed:0,removed:0,totalRemoved:0,error:null};
+ const health={mode:'ps-shipped-departures-v3-close-threads',arrivalToleranceMinutes:ARRIVAL_TOLERANCE_MS/60000,state:'idle',lastChecked:null,confirmed:0,removed:0,totalRemoved:0,error:null};
  let running=false,timer;
  async function result(query){const r=await query;if(r.error)throw r.error;return r.data;}
  async function pages(table,build){const rows=[];for(let offset=0;;offset+=500){const page=await result(build(db.from(table).select('*')).order('id').range(offset,offset+499));rows.push(...page);if(page.length<500)return rows;}}
