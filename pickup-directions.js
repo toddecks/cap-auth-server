@@ -17,9 +17,8 @@ async function pickupInstructions(chartDb,conversation,now=new Date(),loadingDoo
  catch(error){if(routing)return routing==='COIL'?COIL_CHECKIN:PICKUP_CHECKIN;throw error;}
  const release=String(conversation.release_number||'').normalize('NFKC').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
  const facility={'csp-toledo-main':'PROSPY','csp-toledo-enterprise':'ENTPRS'}[conversation.facility_id];
- const match=doorMatches(data||[],[release],date,{forDirections:true})[release+':'+facility];
- if(match?.routingDoor)return match.routingDoor==='COIL'?COIL_CHECKIN:PICKUP_CHECKIN;
- if(!match?.door||match.status==='ambiguous'){
+ const match=doorMatches(data||[],[release],date)[release+':'+facility];
+ if(!match?.door||match.status==='ambiguous'||match.bol_ambiguous){
   if(routing)return routing==='COIL'?COIL_CHECKIN:PICKUP_CHECKIN;
   const error=Error('Loading door could not be determined. Select COIL (RIGHT) or Other loading door (LEFT) in driver details before check-in.');
   error.code='LOADING_DOOR_REQUIRED';throw error;
@@ -30,6 +29,9 @@ async function automaticPickupInstructions(chartDb,conversation,now=new Date()){
  const release=require('./release-list').primary(conversation.release_number);
  if(!release)return UNKNOWN_CHECKIN;
  try{return await pickupInstructions(chartDb,{...conversation,release_number:release},now,'',true);}
- catch(error){console.error('Automatic pickup routing unavailable:',error.message);return UNKNOWN_CHECKIN;}
+ catch(error){
+  // Release corrections and other drivers' BOLs don't change this visit's pickup intent.
+  if(error.code==='LOADING_DOOR_REQUIRED' && conversation.visit_type==='pickup')return PICKUP_CHECKIN;
+  console.error('Automatic pickup routing unavailable:',error.message);return UNKNOWN_CHECKIN;}
 }
 module.exports={pickupInstructions,automaticPickupInstructions,COIL_CHECKIN,UNKNOWN_CHECKIN};

@@ -26,13 +26,7 @@ function appointmentDateRows(rows,date){
  // Equal-distance different dates stay unresolved rather than choosing a truck.
  return dated.filter(r=>Math.abs(Date.parse(r.scheduleDate)-target)===distance);
 }
-// Only the check-in text can use a shared door. Never infer a specific
-// appointment, valid release or BOL from agreement on directions.
-function sharedDoor(rows){
- const doors=new Set(rows.map(r=>String(r.unloadingDoor||'').trim().toUpperCase()));
- return doors.size===1 && !doors.has('') ? [...doors][0] : null;
-}
-function doorMatches(rows,releases,date,{forDirections=false}={}){
+function doorMatches(rows,releases,date){
  const result={},facilities=new Map();
  for(const row of rows){
   if(row.cancelLoad===true||String(row.cancelLoad).toLowerCase()==='true')continue;
@@ -64,7 +58,6 @@ function doorMatches(rows,releases,date,{forDirections=false}={}){
     // A base is enough only for a single full reference on the selected date.
     if(new Set(candidates.map(r=>normalize(r.poRel))).size>1){
      result[inputKey+':'+location]={door:null,status:'ambiguous',appointment_at:null,match_type:matchType};
-     if(forDirections)result[inputKey+':'+location].routingDoor=sharedDoor(candidates);
      continue;
     }
    }
@@ -90,7 +83,6 @@ function doorMatches(rows,releases,date,{forDirections=false}={}){
    const bols=[...new Set(latest.map(r=>String(r.bolNumber||'').trim()).filter(b=>b&&!/^0+$/.test(b)))];
    const bolAmbiguous=bols.length>1||(bols.length===1&&latest.some(r=>!String(r.bolNumber||'').trim()||/^0+$/.test(String(r.bolNumber).trim())));
    result[key]={...(combo?{combo_load:true,master_bol_number:combo.masterBolNumber,release_base:combo.base,combo_bol_numbers:[...new Set(combo.rows.map(r=>String(r.bolNumber).trim()))],carrier_name:combo.primary.carrierName}:{}),bol_number:!ambiguous&&!bolAmbiguous&&bols.length===1?bols[0]:null,bol_ambiguous:bolAmbiguous,door:!ambiguous&&doors.length===1&&!incomplete?doors[0]:null,status:ambiguous?'ambiguous':doors.length?'matched':'unassigned',appointment_at:!ambiguous&&appointments.length===1?appointments[0]:null,match_type:matchType,release_reference:latest[0]?.poRel||null,carrier_name:!ambiguous?latest[0]?.carrierName||null:null,customer:!ambiguous?[...new Set(latest.map(r=>customerName(r)).filter(Boolean))].join(' / '):null};
-   if(forDirections&&ambiguous)result[key].routingDoor=sharedDoor(latest);
   }
  }
  return result;

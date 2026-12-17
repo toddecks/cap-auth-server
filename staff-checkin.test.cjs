@@ -56,11 +56,11 @@ for(const channel of ['sms','app'])test(`${channel}: PS COIL overrides an incorr
 
 test('outage check-in works without validation or loading-door selection',async()=>{const h=harness('shipping','app','pickup',[],null,false);const result=await h.call(false);assert.equal(result.status,200);assert.match(h.messages[0].body,/remain in your truck/);assert.doesNotMatch(h.messages[0].body,/LEFT|RIGHT/);});
 
-for(const channel of ['app','sms'])test(`${channel}: default check-in with an unknown API door succeeds without routing dropdown or a guessed direction`,async()=>{
+for(const channel of ['app','sms'])test(`${channel}: pickup defaults to LEFT when no appointment resolves`,async()=>{
  const h=harness('shipping',channel,'pickup',[]);
  assert.equal((await h.call(false)).status,200);assert.equal(h.checks.length,1);
- assert.equal(h.messages[0].body,require('./pickup-directions').UNKNOWN_CHECKIN);
- assert(!h.messages.some(m=>/LEFT|RIGHT|PPE/.test(m.body)));
+ assert.equal(h.messages[0].body,PICKUP_CHECKIN);
+ assert(!h.messages.some(m=>/RIGHT|PPE/.test(m.body)));
 });
 
 test('saving Check In does not wait for routing, maps, translation or provider delivery',async()=>{

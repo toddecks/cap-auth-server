@@ -122,7 +122,7 @@ app.get("/api/deploy-status", (_req, res) => {
     shippingManualReplyMode: "pause-until-checkin-v1",
     shippingDeliveryAlias: require('./driver-visit-flow').visitType('delivery') === 'dropoff',
     shippingDropoffMapMode: "first-visit-map-v1",
-    shippingCoilRoutingMode: "shared-loading-door-v4",
+    shippingCoilRoutingMode: "pickup-by-visit-v5",
     shippingPermanentDelete: permanentConversations.health,
     shippingReleaseValidation: releaseValidationWorker.health,
     shippingPsDepartures: psDepartureWorker.health,
