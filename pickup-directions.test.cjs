@@ -33,3 +33,34 @@ test('Gary release 7524 resolves the API 7524-coil reference to RIGHT',async()=>
  const text=await require('./pickup-directions').automaticPickupInstructions(db([{...row,poRel:'7524-coil',scheduleDate:'2026-11-23',unloadingDoor:'Coil'}]),{...c,release_number:'7524'},new Date('2026-11-24T14:00:00Z'));
  assert.equal(text,COIL_CHECKIN);
 });
+
+const {automaticPickupInstructions,UNKNOWN_CHECKIN}=require('./pickup-directions');
+const now=new Date('2026-12-16T18:00Z');
+const loads=[1,2].map(i=>({...row,poRel:'73741-'+i,bolNumber:String(95967+i),masterBolNumber:'0',
+ scheduleDate:'2026-12-16',scheduleTime:(11+i)+':00:00',unloadingDoor:'SkidR'}));
+const reply=(rows,release_number='73741')=>automaticPickupInstructions(db(rows),{...c,release_number},now);
+test('73741 gives LEFT for both SkidR appointments without choosing a BOL or validating the base',async()=>{
+ assert.equal(await reply(loads),PICKUP_CHECKIN);
+ const match=require('./release-doors').doorMatches(loads,['73741'],'2026-12-16')['73741:PROSPY'];
+ assert.equal(match.status,'ambiguous');
+ assert.equal(match.door,null);
+ assert.equal(match.appointment_at,null);
+ assert.ok(!match.bol_number);
+});
+test('shared COIL door sends RIGHT and excludes cancelled, other facility and older loads',async()=>{
+ const coils=loads.map((r,i)=>({...r,unloadingDoor:i?' Coil ':'COIL'}));
+ assert.equal(await reply([...coils,{...loads[0],cancelLoad:true},{...loads[0],location:'ENTPRS'},
+  {...loads[0],scheduleDate:'2026-12-15'}]),COIL_CHECKIN);
+});
+test('different or incomplete doors keep the waiting reply, exact suffix still wins',async()=>{
+ for(const unloadingDoor of ['COIL','MB',' ',null]){
+  const rows=[loads[0],{...loads[1],unloadingDoor}];
+  assert.equal(await reply(rows),UNKNOWN_CHECKIN);
+  assert.equal(await reply(rows,'73741-1'),PICKUP_CHECKIN);
+ }
+});
+test('same full release at two times can share directions, partial and date conflicts cannot',async()=>{
+ assert.equal(await reply(loads.map(r=>({...r,poRel:'73741'}))),PICKUP_CHECKIN);
+ assert.equal(await reply(loads,'3741'),UNKNOWN_CHECKIN);
+ assert.equal(await reply(loads.map((r,i)=>({...r,scheduleDate:i?'2026-12-15':'2026-12-17'}))),UNKNOWN_CHECKIN);
+});
