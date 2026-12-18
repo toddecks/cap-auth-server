@@ -33,7 +33,7 @@ function legacyRoles(roles,email=''){
  return [...result];
 }
 function all(roles,email){roles=legacyRoles(roles,email);return Object.fromEntries(Object.keys(catalog).map(key=>[key,access(key,roles)]));}
-function scopedRoles(roles,path){const result=new Set(roles);if(roles.includes('bi_admin')&&(/bi-reports/.test(path)||/^\/api\/(bi-records|order-entry-performance|ai-chart|ai-analyze|shift-report|website|expansion|web-visits)/.test(path)))reports.forEach(r=>result.add(r));return [...result];}
+function scopedRoles(roles,path){const result=new Set(roles);if(roles.includes('bi_admin')&&(/bi-reports/.test(path)||/^\/api\/(bi-records|order-entry-performance|ai-chart|ai-analyze|shift-report|website|expansion|web-visits)/.test(path)))reports.filter(r=>r!=='todd_requests').forEach(r=>result.add(r));return [...result];}
 const dependencies={121:116,2:103,3:103,4:103,5:103,6:103,7:103,9:103,10:103,11:103,12:103,13:103,15:103,16:103,19:103,22:103,8:116,21:106,102:101,104:103,105:27,107:106,109:108,111:110,112:25,113:18,114:17,115:24,117:116,118:116,119:116,23:20};
 function provision(ids){if(ids.includes(26))return require('./monitoring').provisionRoleIds(ids);const base=ids.includes(120)?ids:require('./monitoring').provisionRoleIds(ids);return [...new Set([...base,...base.filter(id=>dependencies[id]).map(id=>dependencies[id])])];}
 module.exports={definitions,reports,catalog,access,all,scopedRoles,provision,legacyRoles,pickemOnly,legacyDefaultsAllowed};

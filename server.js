@@ -33,6 +33,8 @@ function getOptionalEnv(name) {
 }
 
 const monitorProvisioningStatus = {state:"pending"};
+const toddAccess=require('./todd-access');
+const toddAccessStatus={state:'pending'};
 const ownerAdminProvisioningStatus = {state:"pending"};
 const maintenanceAdminProvisioningStatus = {state:"pending"};
 let monitorCredentialSecret=null;
@@ -72,6 +74,7 @@ app.get("/api/deploy-status", (_req, res) => {
     nflAppAccessMode: "explicit-only-v1",
     sheartechLogMode: "issues-labor-hours-v1",
     maintenanceProblemMode: "includes-sheartech-v1",
+    toddAccess: toddAccessStatus,
     ownerAdminProvisioning: ownerAdminProvisioningStatus,
     maintenanceAdminProvisioning: maintenanceAdminProvisioningStatus,
     maintenanceEditScopeMode: "sad-v2-only-v1",
@@ -3677,6 +3680,7 @@ app.post("/api/create-user", requireAdminAccess, async (req, res) => {
 
   try {
     const resolvedRoleIds = appPermissions.provision(await resolveRoleIds(roles));
+    if(resolvedRoleIds.includes(22))return res.status(403).json({error:'Assign Todd Requests on an existing eligible account.'});
     if (resolvedRoleIds.length === 0) {
       return res.status(400).json({ message: "No valid roles were selected." });
     }
@@ -3792,7 +3796,7 @@ app.post("/api/hr/register", async (req, res) => {
     const invitedRoleIds = Array.isArray(invitation?.metadata?.role_ids)
       ? invitation.metadata.role_ids
       : [];
-    const assignedRoleIds = appPermissions.provision(await resolveRoleIds(invitedRoleIds));
+    const assignedRoleIds = appPermissions.provision(await resolveRoleIds(invitedRoleIds)).filter(id=>id!==22);
     const roleRows = assignedRoleIds.map((role_id) => ({
       user_id: createdUserId,
       role_id
@@ -3920,6 +3924,7 @@ app.post("/api/hr/admin/invitations", requireUserManagement, async (req, res) =>
       });
     }
 
+    if((await resolveRoleIds(requestedRoles)).includes(22))return res.status(403).json({error:'Todd Requests cannot be assigned by invitation.'});
     const invitation = await createHrInvitation(email, requestedRoles);
     try {
       const providerId = await sendHrInvitation(email, invitation.code, invitation.expires_at);
@@ -4005,7 +4010,18 @@ app.get("/api/hr/admin/users", requireUserDirectory, async (req, res) => {
   }
 });
 
-app.patch("/api/hr/admin/users/:id", requireUserManagement, async (req, res) => {
+// Protect the two identities against administrative password or email replacement.
+async function protectRequestIdentity(req,res,next){
+  if(toddAccess.master(req))return next();
+  try{
+    const {data,error}=await supabase.auth.admin.getUserById(req.params.id);
+    if(error||!data?.user)return res.status(404).json({error:'Account unavailable.'});
+    if([data.user.email,req.body?.email].some(v=>toddAccess.accounts.includes(String(v||'').trim().toLowerCase())))
+      return res.status(403).json({error:'Master administrator required for this account.'});
+    return next();
+  }catch{return res.status(503).json({error:'Unable to check account.'});}
+}
+app.patch("/api/hr/admin/users/:id", requireUserManagement, protectRequestIdentity, async (req, res) => {
   const id = String(req.params.id || "").trim();
   const requestedEmail = req.body?.email;
   const email = requestedEmail === undefined
@@ -4043,7 +4059,7 @@ app.patch("/api/hr/admin/users/:id", requireUserManagement, async (req, res) => 
   }
 });
 
-app.post("/api/hr/admin/users/:id/temporary-password", requireUserManagement, async (req, res) => {
+app.post("/api/hr/admin/users/:id/temporary-password", requireUserManagement, protectRequestIdentity, async (req, res) => {
   const id = String(req.params.id || "").trim();
   if (!id) return res.status(400).json({ error: "A user id is required." });
 
@@ -4121,7 +4137,8 @@ app.get("/api/auth/roles", async (req, res) => {
         id: user.id,
         email: user.email || ""
       },
-      roles: appPermissions.scopedRoles(roleNamesFromRows(roleRows),"/bi-reports"),
+      roles: appPermissions.scopedRoles(roleNamesFromRows(roleRows),"/bi-reports")
+        .filter(role=>role!=="todd_requests"||toddAccess.allowed(user,roleNamesFromRows(roleRows))),
       user_roles: roleRows
     });
   } catch (err) {
@@ -4206,8 +4223,8 @@ const deleteUserHandler = async (req, res) => {
   }
 };
 
-app.delete("/api/users/:id", requireAdminAccess, deleteUserHandler);
-app.delete("/api/hr/admin/users/:id", requireUserManagement, deleteUserHandler);
+app.delete("/api/users/:id", requireAdminAccess, protectRequestIdentity, deleteUserHandler);
+app.delete("/api/hr/admin/users/:id", requireUserManagement, protectRequestIdentity, deleteUserHandler);
 
 // Update user profile and login email
 const updateUserProfileHandler = async (req, res) => {
@@ -4255,9 +4272,9 @@ const updateUserProfileHandler = async (req, res) => {
   }
 };
 
-app.patch("/api/users/:id/profile", requireAdminAccess, updateUserProfileHandler);
-app.patch("/api/hr/admin/users/:id/profile", requireUserManagement, updateUserProfileHandler);
-app.post("/api/users/:id/profile", requireAdminAccess, updateUserProfileHandler);
+app.patch("/api/users/:id/profile", requireAdminAccess, protectRequestIdentity, updateUserProfileHandler);
+app.patch("/api/hr/admin/users/:id/profile", requireUserManagement, protectRequestIdentity, updateUserProfileHandler);
+app.post("/api/users/:id/profile", requireAdminAccess, protectRequestIdentity, updateUserProfileHandler);
 
 // Update user roles
 const updateUserRolesHandler = async (req, res) => {
@@ -4275,6 +4292,13 @@ const updateUserRolesHandler = async (req, res) => {
     // Preserve roles outside this app catalog, including historical role IDs.
     for(const row of previous)if(!ROLE_BY_ID.has(Number(row.role_id)))resolvedRoleIds.push(Number(row.role_id));
     const before=new Set(previous.map(r=>Number(r.role_id))),after=new Set(resolvedRoleIds);
+    if(!toddAccess.master(req)||(before.has(22)&&!after.has(22)&&req.body.editToddRequests!==true)){
+      if(!toddAccess.master(req)&&after.has(22)&&!before.has(22))return res.status(403).json({error:'Master administrator required.'});
+      if(before.has(22)&&!after.has(22)){after.add(22);resolvedRoleIds.push(22);}
+    }else if(after.has(22)){
+      const target=await supabase.auth.admin.getUserById(id);
+      if(target.error||!toddAccess.eligible(target.data?.user))return res.status(403).json({error:'Todd Requests is restricted to Todd and Josh.'});
+    }
     const added=[...after].filter(role=>!before.has(role));
     const removed=[...before].filter(role=>!after.has(role));
     const {data:priorOrganizer,error:organizerError}=await supabase.from('pickem_admins').select('user_id').eq('user_id',id).maybeSingle();
@@ -4314,6 +4338,11 @@ app.post("/api/users/:id/roles/add", requireAdminAccess, async (req, res) => {
   }
 
   try {
+    if(roleId===22){
+      if(!toddAccess.master(req))return res.status(403).json({error:'Master administrator required.'});
+      const target=await supabase.auth.admin.getUserById(id);
+      if(target.error||!toddAccess.eligible(target.data?.user))return res.status(403).json({error:'Account is not eligible.'});
+    }
     const assigned = await fetchUserRoleRows(id);
     const current = assigned.map(row => Number(row.role_id));
     if (roleId === 26 || current.includes(26)) {
@@ -4361,7 +4390,7 @@ const getUserAuthMetadata = async (id) => {
   return data.user.user_metadata || {};
 };
 
-app.post("/api/users/:id/reset-password-temp", requireAdminAccess, async (req, res) => {
+app.post("/api/users/:id/reset-password-temp", requireAdminAccess, protectRequestIdentity, async (req, res) => {
   const { id } = req.params;
   const provided = String(req.body?.tempPassword || "").trim();
   const tempPassword = provided || buildTempPassword(14);
@@ -4627,13 +4656,6 @@ const TODD_ATTACHMENT_EXTENSIONS = new Set([
   ".doc", ".docx", ".xls", ".xlsx", ".csv", ".txt",
   ".zip", ".mp4", ".mov"
 ]);
-const TODD_WORK_REQUEST_ADMIN_EMAILS = new Set(
-  String(process.env.TODD_WORK_REQUEST_ADMIN_EMAILS || "todd@coilsteelprocessing.com,josh@coilsteelprocessing.com")
-    .split(",")
-    .map((value) => value.trim().toLowerCase())
-    .filter(Boolean)
-);
-
 function normalizeToddPriority(value) {
   const priority = coerceText(value, 20).toLowerCase().replace(/\s+/g, "_");
   return TODD_PRIORITIES.has(priority) ? priority : "normal";
@@ -4722,21 +4744,17 @@ async function uploadToddAttachment(rawAttachment) {
   };
 }
 
-async function getToddRequestViewerEmail(req) {
-  const authHeader = coerceText(req.headers.authorization, 1000);
-  const bearerToken = authHeader.match(/^bearer\s+(.+)$/i)?.[1];
-  if (bearerToken) {
-    const { data, error } = await supabase.auth.getUser(bearerToken);
-    if (!error && data?.user?.email) return String(data.user.email).trim().toLowerCase();
-  }
-  return "";
-}
-
-async function requireToddRequestAdmin(req, res) {
-  const email = await getToddRequestViewerEmail(req);
-  if (email && TODD_WORK_REQUEST_ADMIN_EMAILS.has(email)) return email;
-  res.status(403).json({ error: "This request list is only available to Todd and Josh." });
-  return "";
+async function requireToddRequestAdmin(req,res){
+  res.set('Cache-Control','no-store');
+  try{
+    const token=getBearerToken(req);
+    if(token){
+      const {data,error}=await supabase.auth.getUser(token);
+      if(!error&&data?.user&&toddAccess.allowed(data.user,roleNamesFromRows(await fetchUserRoleRows(data.user.id))))return data.user.email;
+    }
+    res.status(403).json({error:'Access denied.'});
+  }catch{res.status(503).json({error:'Unable to verify access.'});}
+  return '';
 }
 
 app.get("/api/todd-requests", async (req, res) => {
@@ -4797,6 +4815,7 @@ app.get("/api/todd-requests/:id/attachment", async (req, res) => {
 });
 
 app.post("/api/todd-requests", async (req, res) => {
+  if(!await requireToddRequestAdmin(req,res))return;
   const body = req.body || {};
   const project = coerceText(body.project, 300);
   const requestedBy = coerceText(body.requestedBy || body.requested_by, 160);
@@ -4804,12 +4823,6 @@ app.post("/api/todd-requests", async (req, res) => {
   const dateRequested = coerceDateText(body.dateRequested || body.date_requested) || new Date().toISOString().slice(0, 10);
   const dateNeeded = coerceDateText(body.dateNeeded || body.date_needed);
   const priority = normalizeToddPriority(body.priority);
-  if(formKey==='shift_report') {
-    const maintenanceError=require('./maintenance-call-types').validateMaintenanceTypes(payload);
-    if(maintenanceError)return res.status(400).json({error:maintenanceError});
-    const details=require('./maintenance-call-types').maintenanceTypeDetails(payload);
-    if(details.length)payload.maintenanceReason=[...details,payload.maintenanceReason].filter(Boolean).join('\n');
-  }
   const notes = coerceText(body.notes, 5000);
   let uploadedAttachment = null;
 
@@ -7519,6 +7532,10 @@ setImmediate(async()=>{
  catch(error){Object.assign(ownerAdminProvisioningStatus,{state:'needs-attention',reason:/^OWNER_[A-Z_]+$/.test(error.message)?error.message:'OWNER_PROVISIONING_FAILED'});}
 });
 
+setImmediate(async()=>{
+ try{Object.assign(toddAccessStatus,await toddAccess.provision(supabase,listAllAuthUsers,ensureKnownRoles));}
+ catch{toddAccessStatus.state='needs-attention';}
+});
 setImmediate(async()=>{
  try{Object.assign(maintenanceAdminProvisioningStatus,await require('./maintenance-admin-provisioning').provision({auth:supabase,listUsers:listAllAuthUsers,ensureRoles:ensureKnownRoles}));}
  catch(error){Object.assign(maintenanceAdminProvisioningStatus,{state:'needs-attention',reason:/^MAINTENANCE_[A-Z_]+$/.test(error.message)?error.message:'MAINTENANCE_PROVISIONING_FAILED'});}

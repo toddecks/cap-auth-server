@@ -7,10 +7,11 @@ function register(app,{auth,chart,roleRows,roleNames}) {
   const {data,error}=await auth.auth.getUser(token);
   if(error||!data?.user)return null;
   const roles=roleNames(await roleRows(data.user.id));
-  return {user:data.user,admin:roles.some(r=>['admin','forms_admin'].includes(r))};
+  return {user:data.user,roles,admin:roles.some(r=>['admin','forms_admin'].includes(r))};
  }
  app.get('/api/form-wording/:page',async(req,res)=>{
   res.set('Cache-Control','no-store');
+  if(req.params.page==='todd-requests'){const viewer=await identity(req).catch(()=>null);if(!viewer||!require('./todd-access').allowed(viewer.user,viewer.roles))return res.status(403).json({error:'Access denied.'});}
   if(!pages.has(req.params.page))return res.status(404).json({error:'Form not found.'});
   try {
    const [{data,error},who]=await Promise.all([chart.from('csp_form_wording').select('wording,revision').eq('page_key',req.params.page).maybeSingle(),identity(req)]);
@@ -20,6 +21,7 @@ function register(app,{auth,chart,roleRows,roleNames}) {
  });
  app.put('/api/form-wording/:page',async(req,res)=>{
   res.set('Cache-Control','no-store');
+  if(req.params.page==='todd-requests'){const viewer=await identity(req).catch(()=>null);if(!viewer||!require('./todd-access').allowed(viewer.user,viewer.roles))return res.status(403).json({error:'Access denied.'});}
   if(!pages.has(req.params.page))return res.status(404).json({error:'Form not found.'});
   try {
    const who=await identity(req);if(!who)return res.status(401).json({error:'Please sign in.'});

@@ -1,5 +1,5 @@
 'use strict';
-function allowed(form,user,roles){return roles.some(r=>['admin','forms_admin'].includes(r))||form.recipients.includes(String(user.email||'').toLowerCase());}
+function allowed(form,user,roles){if(form.id==='todd-requests')return require('./todd-access').allowed(user,roles);return roles.some(r=>['admin','forms_admin'].includes(r))||form.recipients.includes(String(user.email||'').toLowerCase());}
 function flatten(value,prefix='',out={}){for(const[k,v]of Object.entries(value)){const key=prefix?prefix+'.'+k:k;if(v&&typeof v==='object'&&!Array.isArray(v))flatten(v,key,out);else out[key]=Array.isArray(v)?JSON.stringify(v):v;}return out;}
 function cell(value){let s=value==null?'':String(value);if(/^[\s]*[=+@-]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';}
 function csv(rows,defaults){const flat=rows.map(r=>flatten(r)),keys=[...new Set([...defaults,...flat.flatMap(Object.keys)])];return '\uFEFF'+[keys.map(cell).join(','),...flat.map(r=>keys.map(k=>cell(r[k])).join(','))].join('\r\n')+'\r\n';}
