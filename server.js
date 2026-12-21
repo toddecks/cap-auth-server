@@ -7353,6 +7353,8 @@ app.get("/api/shift-report-dashboard", requireShiftReportAccess, async (_req, re
         tons: roundMetric(sum(todayRows, "tons"), 0),
         coils: Math.round(sum(todayRows, "total_coils_ran")),
         linearFeet: Math.round(sum(todayRows, "linear_feet")),
+        plannedDowntimeMinutes: sum(todayRows, "planned_downtime_minutes"),
+        unplannedDowntimeMinutes: sum(todayRows, "unplanned_downtime_minutes"),
         downtimeMinutes: Math.round(
           sum(todayRows, "planned_downtime_minutes") + sum(todayRows, "unplanned_downtime_minutes")
         )
