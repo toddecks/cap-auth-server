@@ -7217,6 +7217,7 @@ app.get("/api/shift-report-dashboard", requireShiftReportAccess, async (_req, re
     const shiftTotals = new Map();
     const weeklyShiftTotals = new Map();
     const downtimeReasonTotals = new Map();
+    const monthlyReasonTotals = new Map();
 
     rows.forEach((row) => {
       const employees = Array.from(new Set(
@@ -7257,18 +7258,24 @@ app.get("/api/shift-report-dashboard", requireShiftReportAccess, async (_req, re
       ].forEach((item) => {
         if (!week || (!item.minutes && !item.reason)) return;
         const reason = item.reason || "No reason entered";
-        const key = `${week}|${row.shift}|${item.type}|${reason.toLowerCase()}`;
-        const previous = downtimeReasonTotals.get(key) || {
-          week,
-          shift: row.shift,
-          type: item.type,
-          reason,
-          minutes: 0,
-          occurrences: 0
+        // Split cross-month weeks by report date only for the monthly view.
+        const accumulate = (totals, month = "") => {
+          const key = `${month}|${week}|${row.shift}|${item.type}|${reason.toLowerCase()}`;
+          const previous = totals.get(key) || {
+            week,
+            ...(month && { month }),
+            shift: row.shift,
+            type: item.type,
+            reason,
+            minutes: 0,
+            occurrences: 0
+          };
+          previous.minutes += item.minutes;
+          previous.occurrences += 1;
+          totals.set(key, previous);
         };
-        previous.minutes += item.minutes;
-        previous.occurrences += 1;
-        downtimeReasonTotals.set(key, previous);
+        accumulate(downtimeReasonTotals);
+        accumulate(monthlyReasonTotals, row.report_date.slice(0, 7));
       });
     });
 
@@ -7340,8 +7347,8 @@ app.get("/api/shift-report-dashboard", requireShiftReportAccess, async (_req, re
       shift,
       tons: roundMetric(weeklyShiftTotals.get(`${currentWeek}|${shift}`) || 0, 0)
     }));
-    const downtimeReasons = Array.from(downtimeReasonTotals.values())
-      .filter((item) => visibleWeeks.includes(item.week))
+    const formatReasons = (totals, include) => Array.from(totals.values())
+      .filter(include)
       .map((item) => ({ ...item, minutes: Math.round(item.minutes) }))
       .sort((a, b) => b.week.localeCompare(a.week) || shiftOrder.indexOf(a.shift) - shiftOrder.indexOf(b.shift) || b.minutes - a.minutes);
     const reportDates = rows.map((row) => row.report_date).filter(Boolean).sort();
@@ -7367,7 +7374,8 @@ app.get("/api/shift-report-dashboard", requireShiftReportAccess, async (_req, re
       weeklyShiftTons,
       currentWeek,
       currentWeekShiftTons,
-      downtimeReasons,
+      downtimeReasons: formatReasons(downtimeReasonTotals, item => visibleWeeks.includes(item.week)),
+      monthlyDowntimeReasons: formatReasons(monthlyReasonTotals, item => employeeMonths.includes(item.month)),
       history: {
         reports: rows.length,
         sourceRows: sourceRows.length,
